@@ -6,7 +6,8 @@ import sys
 from PyInstaller.utils.hooks import collect_all
 
 here = os.path.dirname(os.path.abspath(SPEC))
-model_dir = os.environ["JARGON_MODEL_DIR"]  # e.g. build/models/distil-small.en
+# Relative paths are relative to where the build runs (the repo root), not this file.
+model_dir = os.path.abspath(os.environ["JARGON_MODEL_DIR"])  # e.g. build/macos/models/...
 model_name = os.path.basename(model_dir)
 is_mac = sys.platform == "darwin"
 
