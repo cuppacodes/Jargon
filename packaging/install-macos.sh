@@ -23,8 +23,15 @@ echo "==> Downloading the speech model"
 echo "==> Starting jargon at login"
 mkdir -p "$(dirname "$plist")"
 sed "s|JARGON_BIN|$bin|" "$repo/packaging/$agent.plist" > "$plist"
-launchctl bootout "gui/$(id -u)/$agent" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$plist"
+# On a re-install, stop the old agent and wait until macOS has fully unloaded it;
+# starting it again too soon fails with "Bootstrap failed: 5: Input/output error".
+domain="gui/$(id -u)"
+launchctl bootout "$domain/$agent" 2>/dev/null || true
+for _ in $(seq 20); do
+    launchctl print "$domain/$agent" >/dev/null 2>&1 || break
+    sleep 0.5
+done
+launchctl bootstrap "$domain" "$plist"
 
 cat <<MSG
 
