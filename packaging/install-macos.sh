@@ -26,19 +26,17 @@ sed "s|JARGON_BIN|$bin|" "$repo/packaging/$agent.plist" > "$plist"
 launchctl bootout "gui/$(id -u)/$agent" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$plist"
 
-python="$("$(uv tool dir)/jargon/bin/python" -c 'import os, sys; print(os.path.realpath(sys.executable))')"
 cat <<MSG
 
-Done. One manual step: macOS must allow Jargon to hear you, see the hotkey, and type.
-In System Settings > Privacy & Security, add this program (press Cmd+Shift+G in the
-file picker and paste the path) under Accessibility and Input Monitoring:
-
-    $python
-
-Microphone access is requested the first time you dictate. Then restart the agent:
+Done. macOS will now ask for permissions, possibly one pop-up at a time:
+  - "would like to control this computer" (Accessibility)
+  - "would like to receive keystrokes"    (Input Monitoring)
+  - microphone access, the first time you dictate
+For each one, click Open System Settings and turn on the switch next to the entry
+(it may be named python3, jargon or Terminal). Then restart Jargon so they take effect:
 
     launchctl kickstart -k gui/$(id -u)/$agent
 
 Press Ctrl+Option+J, speak, press again; the text is typed where your cursor is.
+If nothing happens, see ~/.local/share/jargon/jargon.log.
 MSG
-open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" || true

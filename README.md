@@ -77,12 +77,16 @@ git clone <this repo> && cd jargon
 This installs Jargon with uv, downloads the model and adds a login agent. The hotkey is
 **Ctrl+Option+J**.
 
-**macOS permissions:** the hotkey and typing only work once you allow them. In *System
-Settings → Privacy & Security*, add the Python program the script prints under
-**Accessibility** and **Input Monitoring**. macOS asks for **Microphone** access on first
-use. Without these, the hotkey silently does nothing, or every recording is silent (error
-tone). After granting them, restart with
-`launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`.
+**macOS permissions:** on startup Jargon asks macOS for **Accessibility** and **Input
+Monitoring**, and macOS asks for **Microphone** access on the first recording. Each shows a
+pop-up: click *Open System Settings* and turn on the switch next to the entry (named
+`python3`, `jargon` or `Terminal`). Then restart Jargon:
+`launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`. Until then the hotkey does
+nothing, or every recording is silent (error tone).
+
+If no pop-up appears, run Jargon from Terminal instead
+(`launchctl bootout gui/$(id -u)/com.jargon.daemon`, then `~/.local/bin/jargon daemon`)
+and grant the permissions to Terminal.
 
 ## Typing directly on Linux (optional)
 
