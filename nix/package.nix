@@ -24,7 +24,7 @@ python3Packages.buildPythonApplication {
   build-system = [ python3Packages.hatchling ];
 
   dependencies = with python3Packages; [
-    faster-whisper
+    huggingface-hub
     numpy
     onnx-asr
     onnxruntime
@@ -46,7 +46,7 @@ python3Packages.buildPythonApplication {
   ];
 
   meta = {
-    description = "Offline voice dictation powered by open-weight Whisper models";
+    description = "Offline voice dictation powered by the open-weight Parakeet model";
     license = lib.licenses.gpl3Plus;
     mainProgram = "jargon";
     platforms = lib.platforms.linux;

@@ -39,13 +39,11 @@ def bundled_models_dir() -> Path | None:
     return Path(bundle) / "models" if bundle else None
 
 
-PARAKEET_MODEL = "parakeet-tdt-0.6b-v2"
+MODEL = "parakeet-tdt-0.6b-v2"  # the speech model, fetched by `jargon download`
 
 
 @dataclass(frozen=True)
 class Config:
-    engine: str = "parakeet"  # or "whisper"
-    model: str = "distil-small.en"  # whisper only
     threads: int = 4
     output: str = field(default_factory=lambda: "clipboard" if IS_LINUX else "type")
     idle_unload_minutes: int = 10
@@ -57,15 +55,11 @@ class Config:
     hotkey: str = "<ctrl>+<alt>+j"  # Windows/macOS; on Linux bind `jargon toggle` in GNOME.
 
     @property
-    def model_name(self) -> str:
-        return PARAKEET_MODEL if self.engine == "parakeet" else self.model
-
-    @property
     def model_path(self) -> Path:
         """The downloaded model if present, else the one bundled with the app."""
-        downloaded = models_dir() / self.model_name
+        downloaded = models_dir() / MODEL
         bundle = bundled_models_dir()
-        bundled = bundle / self.model_name if bundle else None
+        bundled = bundle / MODEL if bundle else None
         if bundled and _has_files(bundled) and not _has_files(downloaded):
             return bundled
         return downloaded
@@ -76,7 +70,6 @@ def _has_files(folder: Path) -> bool:
 
 
 OUTPUT_MODES = ("clipboard", "type")
-ENGINES = ("parakeet", "whisper")
 
 
 class ConfigError(ValueError):
@@ -101,8 +94,6 @@ def load(path: Path | None = None) -> Config:
             raise ConfigError(f"{path}: '{key}' must be {known[key].__name__}")
 
     config = Config(**raw)
-    if config.engine not in ENGINES:
-        raise ConfigError(f"{path}: 'engine' must be one of {', '.join(ENGINES)}")
     if config.output not in OUTPUT_MODES:
         raise ConfigError(f"{path}: 'output' must be one of {', '.join(OUTPUT_MODES)}")
     return config

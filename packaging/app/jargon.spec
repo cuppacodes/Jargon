@@ -14,7 +14,7 @@ is_mac = sys.platform == "darwin"
 datas = [(model_dir, f"models/{model_name}")]
 binaries = []
 hiddenimports = []
-for package in ("ctranslate2", "faster_whisper", "tokenizers", "onnx_asr", "onnxruntime"):
+for package in ("onnx_asr", "onnxruntime"):
     d, b, h = collect_all(package)
     datas += d
     binaries += b

@@ -1,11 +1,9 @@
 # Jargon
 
 Offline voice dictation for **Windows**, **macOS** and **Linux (GNOME on Wayland)**, powered by
-open-weight speech models: NVIDIA's [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
-(default, via [onnx-asr](https://github.com/istupakov/onnx-asr)) or
-[Whisper](https://github.com/openai/whisper) (via
-[faster-whisper](https://github.com/SYSTRAN/faster-whisper)). Runs on the CPU; nothing
-you say ever leaves your machine.
+NVIDIA's open-weight [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
+speech model (via [onnx-asr](https://github.com/istupakov/onnx-asr)). Runs on the CPU;
+nothing you say ever leaves your machine.
 
 Press a shortcut, hear a beep, speak, press it again. The text is typed where your
 cursor is (Windows, macOS) or put on your clipboard (Linux).
@@ -16,7 +14,7 @@ cursor is (Windows, macOS) or put on your clipboard (Linux).
 shortcut ──► jargon toggle ──TCP 127.0.0.1──► jargon daemon
                                                  │
             mic ──► Recorder ──► trim silence ──► Transcriber ──► Output
-                                              (Parakeet or Whisper)  (clipboard / typing)
+                                                (Parakeet)    (clipboard / typing)
 ```
 
 - `jargon daemon` runs in the background, started at login. It loads the model while you
@@ -25,17 +23,12 @@ shortcut ──► jargon toggle ──TCP 127.0.0.1──► jargon daemon
   the daemon listens for the hotkey itself.
 - The daemon never touches the network. Models are fetched only by `jargon download`.
 
-### Engines
+### Speed and memory
 
-Benchmarked on 25 LibriSpeech clips (206 s of speech), 4 CPU threads, x86:
-
-| `engine` | Word errors | Speed | Typical wait after you stop | RAM in use |
-|---|---|---|---|---|
-| `parakeet` (default) | 2.4% | 15× realtime | ~0.5 s | ~1.7 GB |
-| `whisper` (`distil-small.en`) | 6.4% | 5.7× realtime | ~1.4 s | ~650 MB |
-
+Benchmarked on 25 LibriSpeech clips (206 s of speech), 4 CPU threads, x86: 2.4% word
+errors, 15× realtime, text ready ~0.5 s after you stop, ~1.7 GB RAM while loaded.
 The model unloads after 10 idle minutes (RAM drops to ~120 MB) and reloads while you
-start speaking. Choose Whisper on machines short of memory.
+start speaking.
 
 ### Phrase by phrase (optional)
 
@@ -171,8 +164,6 @@ Optional. Create `~/.config/jargon/config.toml` (Linux, macOS) or
 `%APPDATA%\jargon\config.toml` (Windows). Every key is optional:
 
 ```toml
-engine = "parakeet"         # or "whisper"
-model = "distil-small.en"   # whisper only: or "small.en", "base.en"
 phrase_mode = false         # transcribe and type each phrase when you pause
 threads = 4                 # CPU threads for transcription
 output = "clipboard"        # "clipboard" or "type" (Windows/macOS default: "type")
@@ -184,7 +175,7 @@ sounds = true               # start/stop/error beeps
 hotkey = "<ctrl>+<alt>+j"   # Windows/macOS (<alt> is Option); Linux uses a GNOME shortcut
 ```
 
-After changing `engine` or `model`, run `jargon download`, then restart the daemon
+After changing settings, restart the daemon
 (`systemctl --user restart jargon`; on macOS
 `launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`; on Windows, sign out and in).
 
@@ -239,14 +230,13 @@ On NixOS, `nix develop` gives a shell with uv and PortAudio. `nix build` builds 
 | `autosetup.py` | Packaged app's first-launch setup (login item, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
 
-`daemon.py` depends only on small interfaces, so swapping the engine (e.g. whisper.cpp)
+`daemon.py` depends only on small interfaces, so swapping the speech model
 or adding a tray icon means adding a class, not rewriting the flow.
 
 ## License
 
 Jargon is [GPL-3.0-or-later](LICENSE).
 
-Models: [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA,
+Model: [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA,
 licensed [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) (ONNX export by
-[istupakov](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx)), and
-[distil-whisper](https://huggingface.co/distil-whisper/distil-small.en) (MIT).
+[istupakov](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx)).

@@ -22,9 +22,7 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("status", help="show whether the daemon is idle, recording or busy")
     transcribe = commands.add_parser("transcribe", help="transcribe a WAV file (to check a setup)")
     transcribe.add_argument("file", help="path to a .wav file")
-    download = commands.add_parser("download", help="download the speech model")
-    download.add_argument("--engine", choices=cfg.ENGINES, help="default: from config")
-    download.add_argument("--model", help="whisper model name (default: from config)")
+    commands.add_parser("download", help="download the speech model")
     args = parser.parse_args(argv)
 
     try:
@@ -118,7 +116,7 @@ class _Service:
 
         self.daemon = Daemon(
             recorder=Recorder(config.input_device),
-            transcriber=Transcriber(config.model_path, config.threads, config.engine),
+            transcriber=Transcriber(config.model_path, config.threads),
             output=deliver,
             feedback=Feedback(config.sounds),
             max_record_seconds=config.max_record_seconds,
@@ -133,7 +131,7 @@ class _Service:
         except OSError:
             log.info("Port %d is in use; Jargon is already running", config.port)
             sys.exit(0)
-        log.info("Jargon ready on %s:%d (model: %s)", ipc.HOST, config.port, config.model)
+        log.info("Jargon ready on %s:%d", ipc.HOST, config.port)
 
     def listen_for_hotkey(self, hotkey: str) -> None:
         if cfg.IS_LINUX:
@@ -170,24 +168,19 @@ def transcribe_file(config: cfg.Config, args: argparse.Namespace) -> None:
     from jargon.transcriber import ModelMissingError, Transcriber
 
     try:
-        transcriber = Transcriber(config.model_path, config.threads, config.engine)
+        transcriber = Transcriber(config.model_path, config.threads)
         print(transcriber.transcribe(read_wav(args.file)))
     except (OSError, ValueError, ModelMissingError) as e:
         sys.exit(f"jargon: {e}")
 
 
-def fetch(config: cfg.Config, args: argparse.Namespace) -> None:
-    import dataclasses
-
+def fetch(_config: cfg.Config, _args: argparse.Namespace) -> None:
     from jargon.transcriber import download
 
-    config = dataclasses.replace(
-        config, engine=args.engine or config.engine, model=args.model or config.model
-    )
-    model, target = config.model_name, cfg.models_dir() / config.model_name
-    print(f"Downloading {model} to {target} ...")
+    target = cfg.models_dir() / cfg.MODEL
+    print(f"Downloading {cfg.MODEL} to {target} ...")
     try:
-        download(config.engine, model, target)
+        download(target)
     except Exception as e:
         sys.exit(f"jargon: download failed: {e}")
     print("Done.")

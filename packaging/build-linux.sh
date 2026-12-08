@@ -4,14 +4,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-engine="${JARGON_ENGINE:-parakeet}"  # the model bundled in the app
 arch="$(uname -m)"
 build=build/linux
 rm -rf "$build" dist/jargon
 mkdir -p "$build" dist
 
 echo "==> Fetching the model"
-JARGON_MODELS_DIR="$build/models" uv run --frozen jargon download --engine "$engine"
+JARGON_MODELS_DIR="$build/models" uv run --frozen jargon download
 model_dir="$(find "$build/models" -mindepth 1 -maxdepth 1 -type d | head -1)"
 rm -rf "$model_dir/.cache"  # download bookkeeping, not needed in the app
 
