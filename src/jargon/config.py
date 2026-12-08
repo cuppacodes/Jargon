@@ -9,6 +9,8 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
+IS_LINUX = not (IS_WINDOWS or IS_MACOS)
 
 
 def config_dir() -> Path:
@@ -35,13 +37,13 @@ def models_dir() -> Path:
 class Config:
     model: str = "distil-small.en"
     threads: int = 4
-    output: str = field(default_factory=lambda: "type" if IS_WINDOWS else "clipboard")
+    output: str = field(default_factory=lambda: "clipboard" if IS_LINUX else "type")
     idle_unload_minutes: int = 10
     max_record_seconds: int = 120
     port: int = 47811
     input_device: str = ""
     sounds: bool = True
-    hotkey: str = "<ctrl>+<alt>+j"  # Windows only; on Linux bind `jargon toggle` in GNOME.
+    hotkey: str = "<ctrl>+<alt>+j"  # Windows/macOS; on Linux bind `jargon toggle` in GNOME.
 
     @property
     def model_path(self) -> Path:

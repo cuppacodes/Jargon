@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from collections.abc import Callable
 
-from jargon.config import IS_WINDOWS
+from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
 
 Output = Callable[[str], None]
 
@@ -24,17 +24,19 @@ def _run(cmd: list[str], data: bytes | None = None) -> None:
 def copy_to_clipboard(text: str) -> None:
     if IS_WINDOWS:
         _run(["clip"], text.encode("utf-16"))  # clip.exe reads UTF-16 with a BOM
+    elif IS_MACOS:
+        _run(["pbcopy"], text.encode())
     else:
         _run(["wl-copy"], text.encode())
 
 
 def type_text(text: str) -> None:
-    if IS_WINDOWS:
+    if IS_LINUX:
+        _run(["ydotool", "type", "--", text])  # GNOME blocks app-level typing
+    else:
         from pynput.keyboard import Controller
 
         Controller().type(text)
-    else:
-        _run(["ydotool", "type", "--", text])
 
 
 def make_output(mode: str) -> Output:

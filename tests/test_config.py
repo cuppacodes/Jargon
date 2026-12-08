@@ -40,3 +40,11 @@ def test_invalid_output_mode_is_rejected(tmp_path):
 def test_models_dir_override(monkeypatch, tmp_path):
     monkeypatch.setenv("JARGON_MODELS_DIR", str(tmp_path))
     assert Config(model="base.en").model_path == tmp_path / "base.en"
+
+
+@pytest.mark.parametrize(("linux", "expected"), [(True, "clipboard"), (False, "type")])
+def test_default_output_per_platform(monkeypatch, linux, expected):
+    import jargon.config as config_module
+
+    monkeypatch.setattr(config_module, "IS_LINUX", linux)
+    assert Config().output == expected

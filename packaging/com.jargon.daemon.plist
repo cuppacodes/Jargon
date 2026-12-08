@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS login agent. install-macos.sh replaces JARGON_BIN with the real path. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.jargon.daemon</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>JARGON_BIN</string>
+        <string>daemon</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>

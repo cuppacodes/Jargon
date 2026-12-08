@@ -1,7 +1,7 @@
 [project]
 name = "jargon"
 version = "0.1.0"
-description = "Offline voice dictation for Windows and Linux, powered by open-weight Whisper models."
+description = "Offline voice dictation for Windows, macOS and Linux, powered by open-weight Whisper models."
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
@@ -10,7 +10,7 @@ dependencies = [
     "faster-whisper>=1.1",
     "numpy>=1.24",
     "sounddevice>=0.4.6",
-    "pynput>=1.7; sys_platform == 'win32'",
+    "pynput>=1.7; sys_platform == 'win32' or sys_platform == 'darwin'",
 ]
 
 [project.scripts]

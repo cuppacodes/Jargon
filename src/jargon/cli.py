@@ -62,8 +62,8 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
         log.error("Port %d is in use; is jargon already running?", config.port)
         sys.exit(1)
 
-    if cfg.IS_WINDOWS:
-        from jargon.hotkey_windows import listen
+    if not cfg.IS_LINUX:
+        from jargon.hotkey import listen
 
         listen(config.hotkey, daemon.toggle)
         log.info("Hotkey %s active", config.hotkey)

@@ -1,12 +1,12 @@
 # Jargon
 
-Offline voice dictation for **Windows** and **Linux (GNOME on Wayland)**, powered by
+Offline voice dictation for **Windows**, **macOS** and **Linux (GNOME on Wayland)**, powered by
 open-weight [Whisper](https://github.com/openai/whisper) models via
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Runs on the CPU; nothing
 you say ever leaves your machine.
 
 Press a shortcut, hear a beep, speak, press it again. The text is typed where your
-cursor is (Windows) or put on your clipboard (Linux).
+cursor is (Windows, macOS) or put on your clipboard (Linux).
 
 ## How it works
 
@@ -19,8 +19,8 @@ shortcut ──► jargon toggle ──TCP 127.0.0.1──► jargon daemon
 
 - `jargon daemon` runs in the background, started at login. It loads the model while you
   speak and unloads it after 10 idle minutes.
-- On **Linux**, a GNOME keyboard shortcut runs `jargon toggle`. On **Windows**, the daemon
-  listens for the hotkey itself.
+- On **Linux**, a GNOME keyboard shortcut runs `jargon toggle`. On **Windows** and **macOS**,
+  the daemon listens for the hotkey itself.
 - The daemon never touches the network. Models are fetched only by `jargon download`.
 
 Measured on 4 CPU threads with the default model: ~10 s of speech is transcribed
@@ -67,6 +67,23 @@ powershell -ExecutionPolicy Bypass -File packaging\install-windows.ps1
 This installs Jargon with uv, downloads the model and adds a Startup-folder shortcut.
 The hotkey is **Ctrl+Alt+J**.
 
+### macOS
+
+```sh
+git clone <this repo> && cd jargon
+./packaging/install-macos.sh
+```
+
+This installs Jargon with uv, downloads the model and adds a login agent. The hotkey is
+**Ctrl+Option+J**.
+
+**macOS permissions:** the hotkey and typing only work once you allow them. In *System
+Settings → Privacy & Security*, add the Python program the script prints under
+**Accessibility** and **Input Monitoring**. macOS asks for **Microphone** access on first
+use. Without these, the hotkey silently does nothing, or every recording is silent (error
+tone). After granting them, restart with
+`launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`.
+
 ## Typing directly on Linux (optional)
 
 GNOME doesn't let apps type into other windows, so Linux defaults to the clipboard
@@ -80,23 +97,24 @@ Then set `output = "type"`. ydotool assumes a US keyboard layout.
 
 ## Configuration
 
-Optional. Create `~/.config/jargon/config.toml` (Linux) or
+Optional. Create `~/.config/jargon/config.toml` (Linux, macOS) or
 `%APPDATA%\jargon\config.toml` (Windows). Every key is optional:
 
 ```toml
 model = "distil-small.en"   # or "small.en" (more accurate), "base.en" (faster)
 threads = 4                 # CPU threads for transcription
-output = "clipboard"        # "clipboard" or "type" (Windows default: "type")
+output = "clipboard"        # "clipboard" or "type" (Windows/macOS default: "type")
 idle_unload_minutes = 10    # free the model's RAM after this; 0 = keep it loaded
 max_record_seconds = 120    # recording stops itself after this
 port = 47811                # local port between `jargon toggle` and the daemon
 input_device = ""           # microphone name; empty = system default
 sounds = true               # start/stop/error beeps
-hotkey = "<ctrl>+<alt>+j"   # Windows only
+hotkey = "<ctrl>+<alt>+j"   # Windows/macOS (<alt> is Option); Linux uses a GNOME shortcut
 ```
 
 After changing `model`, run `jargon download`, then restart the daemon
-(`systemctl --user restart jargon`, or sign out and in on Windows).
+(`systemctl --user restart jargon`; on macOS
+`launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`; on Windows, sign out and in).
 
 ## Sounds
 
@@ -106,8 +124,8 @@ After changing `model`, run `jargon download`, then restart the daemon
 | falling beep | recording stopped, transcribing |
 | low double tone | something went wrong (nothing heard, no model, no mic, daemon not running) |
 
-Details are in the log: `~/.local/share/jargon/jargon.log` or
-`%LOCALAPPDATA%\jargon\jargon.log`.
+Details are in the log: `~/.local/share/jargon/jargon.log` (Linux, macOS) or
+`%LOCALAPPDATA%\jargon\jargon.log` (Windows).
 
 ## Troubleshooting
 
@@ -116,6 +134,8 @@ Details are in the log: `~/.local/share/jargon/jargon.log` or
 - **Clipboard stays empty on Linux:** the service may not see your Wayland session. Run
   `systemctl --user import-environment WAYLAND_DISPLAY` and restart the service.
 - **`PortAudio library not found`:** `sudo apt install libportaudio2`.
+- **macOS: hotkey does nothing / always the error tone:** a permission is missing; see the
+  macOS install section above.
 
 ## Development
 
@@ -141,7 +161,7 @@ On NixOS, `nix develop` gives a shell with uv and PortAudio. `nix build` builds 
 | `output.py` | Clipboard and typing |
 | `feedback.py` | Beeps |
 | `ipc.py` | Localhost protocol between `toggle` and the daemon |
-| `hotkey_windows.py` | Windows global hotkey |
+| `hotkey.py` | Global hotkey (Windows, macOS) |
 | `config.py` | Config file and paths |
 
 `daemon.py` depends only on small interfaces, so swapping the engine (e.g. whisper.cpp)
