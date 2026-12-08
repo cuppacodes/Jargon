@@ -1,5 +1,6 @@
-# PyInstaller recipe for the click-to-run app (macOS .app, Linux folder for the AppImage).
-# Run through packaging/build-macos.sh or packaging/build-linux.sh, which set JARGON_MODEL_DIR.
+# PyInstaller recipe for the click-to-run app (macOS .app, folders for the AppImage and the
+# Windows installer). Run through packaging/build-*.sh or build-windows.ps1, which set
+# JARGON_MODEL_DIR.
 import os
 import sys
 
@@ -10,6 +11,7 @@ here = os.path.dirname(os.path.abspath(SPEC))
 model_dir = os.path.abspath(os.environ["JARGON_MODEL_DIR"])  # e.g. build/macos/models/...
 model_name = os.path.basename(model_dir)
 is_mac = sys.platform == "darwin"
+is_windows = sys.platform == "win32"
 
 datas = [(model_dir, f"models/{model_name}")]
 binaries = []
@@ -21,8 +23,15 @@ for package in ("onnx_asr", "onnxruntime"):
     hiddenimports += h
 
 runtime_hooks = []
+icon = None
 if is_mac:
     hiddenimports += ["pynput.keyboard._darwin", "pynput.mouse._darwin"]
+elif is_windows:
+    from jargon.tray_windows import microphone
+
+    hiddenimports += ["pynput.keyboard._win32", "pynput.mouse._win32", "pystray._win32"]
+    icon = os.path.join(workpath, "jargon.ico")
+    microphone("#2563eb", size=256).save(icon, sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
 else:
     binaries += [
         (os.environ["JARGON_PORTAUDIO"], "."),
@@ -39,7 +48,15 @@ a = Analysis(
     excludes=["tkinter"],
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="jargon", console=not is_mac)
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="jargon",
+    console=not (is_mac or is_windows),  # Linux keeps a console for `jargon toggle` output
+    icon=icon,
+)
 app_dir = COLLECT(exe, a.binaries, a.datas, name="jargon")
 
 if is_mac:

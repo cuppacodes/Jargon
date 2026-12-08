@@ -49,10 +49,11 @@ download step, no terminal.
 | | File | First launch |
 |---|---|---|
 | **macOS** | `Jargon.dmg` | Drag Jargon to Applications and open it. It's unsigned, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. Jargon then explains the permissions it needs (see below). A 🎙 appears in the menu bar. |
+| **Windows** | `Jargon-Setup.exe` | Double-click it. It's unsigned, so Windows SmartScreen may warn you: click **More info → Run anyway**. It installs for your user only (no admin prompt), adds Jargon to the Start menu and to startup, and starts it. A microphone icon appears in the system tray (click **^** next to the clock if it's hidden). Uninstall from **Settings → Apps**. |
 | **Linux** | `Jargon-x86_64.AppImage` | Make it executable (right-click → Properties → *Executable as Program*) and double-click. It adds itself to login items and binds **Ctrl+Alt+J** in GNOME. |
 
 Jargon starts at login from then on. Press the hotkey (**Ctrl+Option+J** on macOS,
-**Ctrl+Alt+J** on Linux), speak, press again.
+**Ctrl+Alt+J** on Windows and Linux), speak, press again.
 
 A short high chime means the text is ready: typed, or on the clipboard.
 
@@ -69,8 +70,13 @@ menu and open it again:
 The menu's **Permissions…** item checks them and opens the right pages. Unsigned apps
 may need these granted again after you rebuild or update Jargon.
 
+On Windows, the tray icon turns red while recording and amber while transcribing; its
+menu has the same **Type as I pause** option as on macOS. If no text appears, check
+**Settings → Privacy & security → Microphone → Let desktop apps access your microphone**.
+
 **Changing the shortcut:** on macOS, use **Change shortcut…** in the menu (e.g.
-`cmd+shift+space`). On Linux, change *Jargon dictation* in GNOME Settings → Keyboard →
+`cmd+shift+space`). On Windows, set `hotkey` in the config file (see
+[Configuration](#configuration)) and restart Jargon. On Linux, change *Jargon dictation* in GNOME Settings → Keyboard →
 Custom Shortcuts.
 
 ### Building the apps
@@ -82,7 +88,12 @@ Each app is built on its own OS (the builds can't cross-compile):
 ./packaging/build-linux.sh    # on Ubuntu  → dist/Jargon-x86_64.AppImage
 ```
 
-Both need [uv](https://docs.astral.sh/uv/). The Linux build also needs
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build-windows.ps1   # → dist\Jargon-Setup.exe
+```
+
+All need [uv](https://docs.astral.sh/uv/); the Windows build installs it, and
+[Inno Setup](https://jrsoftware.org/isinfo.php) for the installer, if they're missing. The Linux build also needs
 `sudo apt install libportaudio2 wl-clipboard`. The AppImage runs on distributions at least
 as new as the one it was built on.
 
@@ -177,7 +188,8 @@ hotkey = "<ctrl>+<alt>+j"   # Windows/macOS (<alt> is Option); Linux uses a GNOM
 
 After changing settings, restart the daemon
 (`systemctl --user restart jargon`; on macOS
-`launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`; on Windows, sign out and in).
+`launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`; on Windows, quit Jargon from its
+tray icon and open it from the Start menu).
 
 ## Sounds
 
@@ -229,9 +241,10 @@ On NixOS, `nix develop` gives a shell with uv and PortAudio. `nix build` builds 
 | `config.py` | Config file and paths |
 | `autosetup.py` | Packaged app's first-launch setup (login item, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
+| `tray_windows.py` | Windows system-tray icon |
 
 `daemon.py` depends only on small interfaces, so swapping the speech model
-or adding a tray icon means adding a class, not rewriting the flow.
+or adding a tray icon for another desktop means adding a class, not rewriting the flow.
 
 ## License
 

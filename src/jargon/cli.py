@@ -55,42 +55,52 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
 
 
 def run_app(config: cfg.Config, args: argparse.Namespace) -> None:
-    """The packaged app: sets itself up, then runs like the daemon (plus a menu-bar icon)."""
+    """The packaged app: sets itself up, then runs like the daemon plus a menu-bar/tray icon."""
     _setup_logging()
     from jargon import autosetup
 
     autosetup.run(config.port)
-    if not cfg.IS_MACOS:
-        run_daemon(config, args)
+    if cfg.IS_LINUX:
+        run_daemon(config, args)  # GNOME has no tray; the shortcut and beeps are the interface
         return
 
     import threading
 
-    from jargon.menubar_macos import MenuBar
-
     service = _Service(config)
-
-    def change_hotkey(hotkey: str) -> None:
-        service.listen_for_hotkey(hotkey)
-        cfg.save({"hotkey": hotkey})
 
     def change_phrase_mode(on: bool) -> None:
         service.daemon.set_phrase_mode(on, live_output=on and config.output == "type")
         cfg.save({"phrase_mode": on})
 
-    menubar = MenuBar(
-        config.hotkey,
-        on_toggle=service.daemon.toggle,
-        on_change_hotkey=change_hotkey,
-        phrase_mode=config.phrase_mode,
-        on_change_phrase_mode=change_phrase_mode,
-    )
-    service.on_state_change = menubar.show
-    service.on_output = menubar.show_result
+    if cfg.IS_MACOS:
+        from jargon.menubar_macos import MenuBar
+
+        def change_hotkey(hotkey: str) -> None:
+            service.listen_for_hotkey(hotkey)
+            cfg.save({"hotkey": hotkey})
+
+        ui = MenuBar(
+            config.hotkey,
+            on_toggle=service.daemon.toggle,
+            on_change_hotkey=change_hotkey,
+            phrase_mode=config.phrase_mode,
+            on_change_phrase_mode=change_phrase_mode,
+        )
+    else:
+        from jargon.tray_windows import Tray
+
+        ui = Tray(
+            config.hotkey,
+            on_toggle=service.daemon.toggle,
+            phrase_mode=config.phrase_mode,
+            on_change_phrase_mode=change_phrase_mode,
+        )
+    service.on_state_change = ui.show
+    service.on_output = ui.show_result
     service.listen_for_hotkey(config.hotkey)
     threading.Thread(target=service.server.serve_forever, daemon=True).start()
     try:
-        menubar.run()  # macOS needs its event loop on the main thread
+        ui.run()  # the menu-bar/tray event loop must own the main thread
     finally:
         service.server.shutdown()
         service.close()

@@ -1,6 +1,6 @@
 import pytest
 
-from jargon.hotkey import describe, friendly, parse
+from jargon.hotkey import describe, describe_windows, friendly, parse
 
 
 @pytest.mark.parametrize(
@@ -49,3 +49,8 @@ def test_typing_permission_name(monkeypatch, version, name):
 
     monkeypatch.setattr(platform, "mac_ver", lambda: (version, ("", "", ""), ""))
     assert typing_permission() == name
+
+
+def test_describe_windows():
+    assert describe_windows("<ctrl>+<alt>+j") == "Ctrl+Alt+J"
+    assert describe_windows("<ctrl>+<shift>+<space>") == "Ctrl+Shift+SPACE"

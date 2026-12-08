@@ -57,6 +57,12 @@ def describe(hotkey: str) -> str:
     return "".join(MAC_SYMBOLS.get(m, m) for m in mods) + key.strip("<>").upper()
 
 
+def describe_windows(hotkey: str) -> str:
+    """'<ctrl>+<alt>+j' -> 'Ctrl+Alt+J', the way Windows menus show shortcuts."""
+    *mods, key = hotkey.split("+")
+    return "+".join([*(m.strip("<>").capitalize() for m in mods), key.strip("<>").upper()])
+
+
 def friendly(hotkey: str) -> str:
     """'<ctrl>+<alt>+j' -> 'ctrl+option+j', for editing."""
     names = {"<ctrl>": "ctrl", "<alt>": "option", "<cmd>": "cmd", "<shift>": "shift"}
