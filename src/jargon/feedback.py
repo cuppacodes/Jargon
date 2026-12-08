@@ -21,6 +21,7 @@ def _tone(*freqs: float, seconds: float = 0.08) -> np.ndarray:
 START = _tone(660, 880)
 STOP = _tone(880, 660)
 ERROR = _tone(220, 220, seconds=0.15)
+DONE = _tone(1320, 1760, seconds=0.06)  # text is ready: typed or on the clipboard
 
 
 class Feedback:
@@ -32,6 +33,9 @@ class Feedback:
 
     def stop(self) -> None:
         self._play(STOP)
+
+    def done(self) -> None:
+        self._play(DONE)
 
     def error(self, wait: bool = False) -> None:
         self._play(ERROR, wait)

@@ -70,3 +70,13 @@ def test_downloaded_model_wins_over_bundled(monkeypatch, tmp_path):
     monkeypatch.setenv("JARGON_MODELS_DIR", str(tmp_path / "downloads"))
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
     assert Config(model="base.en").model_path == tmp_path / "downloads" / "base.en"
+
+
+def test_save_keeps_other_settings(tmp_path):
+    from jargon.config import save
+
+    path = write(tmp_path, 'model = "base.en"\nsounds = false\n')
+    save({"hotkey": '<ctrl>+"x"', "threads": 2}, path)
+    config = load(path)
+    assert (config.model, config.sounds, config.threads) == ("base.en", False, 2)
+    assert config.hotkey == '<ctrl>+"x"'

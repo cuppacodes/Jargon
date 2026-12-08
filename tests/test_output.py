@@ -5,13 +5,16 @@ from jargon import output
 
 def test_type_mode_appends_space(monkeypatch):
     typed = []
-    monkeypatch.setattr(output, "type_text", typed.append)
-    output.make_output("type")("hello")
+    monkeypatch.setattr(output, "type_text", lambda text: typed.append(text) or "typed")
+    assert output.make_output("type")("hello") == "typed"
     assert typed == ["hello "]
 
 
-def test_clipboard_mode_copies_text_unchanged():
-    assert output.make_output("clipboard") is output.copy_to_clipboard
+def test_clipboard_mode_copies_text_unchanged(monkeypatch):
+    copied = []
+    monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
+    assert output.make_output("clipboard")("hello") == "copied"
+    assert copied == ["hello"]
 
 
 def test_missing_tool_raises(monkeypatch):
@@ -48,5 +51,5 @@ def test_macos_without_permission_falls_back_to_clipboard(monkeypatch):
     monkeypatch.setattr(output, "IS_MACOS", True)
     monkeypatch.setattr(output, "_macos_may_type", lambda: False)
     monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
-    output.type_text("hello ")
+    assert output.type_text("hello ") == "copied"
     assert copied == ["hello"]

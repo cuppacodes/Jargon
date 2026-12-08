@@ -36,14 +36,28 @@ download step, no terminal.
 
 | | File | First launch |
 |---|---|---|
-| **macOS** | `Jargon.dmg` | Drag Jargon to Applications and open it. It's unsigned, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. Then allow the microphone and Accessibility prompts. A 🎙 appears in the menu bar (🔴 while recording). |
+| **macOS** | `Jargon.dmg` | Drag Jargon to Applications and open it. It's unsigned, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. Jargon then explains the permissions it needs (see below). A 🎙 appears in the menu bar. |
 | **Linux** | `Jargon-x86_64.AppImage` | Make it executable (right-click → Properties → *Executable as Program*) and double-click. It adds itself to login items and binds **Ctrl+Alt+J** in GNOME. |
 
 Jargon starts at login from then on. Press the hotkey (**Ctrl+Option+J** on macOS,
 **Ctrl+Alt+J** on Linux), speak, press again.
 
-On a Mac without Accessibility permission, text goes to the clipboard instead of
-being typed; paste with Cmd+V.
+A short high chime means the text is ready: typed, or on the clipboard.
+
+**macOS permissions.** In **System Settings → Privacy & Security**, add Jargon by hand
+(click **+**, choose Jargon from Applications, turn it on), then quit Jargon from its
+menu and open it again:
+
+- **Input Monitoring:** needed for the shortcut.
+- **Accessibility:** needed to type for you. Without it, text goes to the clipboard and
+  the menu says *Copied — press ⌘V to paste*.
+
+The menu's **Permissions…** item checks them and opens the right pages. Unsigned apps
+may need these granted again after you rebuild or update Jargon.
+
+**Changing the shortcut:** on macOS, use **Change shortcut…** in the menu (e.g.
+`cmd+shift+space`). On Linux, change *Jargon dictation* in GNOME Settings → Keyboard →
+Custom Shortcuts.
 
 ### Building the apps
 
@@ -157,6 +171,7 @@ After changing `model`, run `jargon download`, then restart the daemon
 |---|---|
 | rising beep | recording started |
 | falling beep | recording stopped, transcribing |
+| short high chime | text is ready (typed, or on the clipboard) |
 | low double tone | something went wrong (nothing heard, no model, no mic, daemon not running) |
 
 Details are in the log: `~/.local/share/jargon/jargon.log` (Linux, macOS) or

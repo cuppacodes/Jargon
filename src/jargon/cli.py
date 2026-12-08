@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from collections.abc import Callable
 
 from jargon import config as cfg
 from jargon import ipc
@@ -44,81 +45,104 @@ def main(argv: list[str] | None = None) -> None:
 def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
     """Background service for the command-line install."""
     _setup_logging()
-    daemon, server = _start_service(config)
+    service = _Service(config)
+    service.listen_for_hotkey(config.hotkey)
     try:
-        server.serve_forever()
+        service.server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        daemon.shutdown()
-        server.server_close()
+        service.close()
 
 
-def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
+def run_app(config: cfg.Config, args: argparse.Namespace) -> None:
     """The packaged app: sets itself up, then runs like the daemon (plus a menu-bar icon)."""
     _setup_logging()
     from jargon import autosetup
 
     autosetup.run(config.port)
     if not cfg.IS_MACOS:
-        run_daemon(config, _args)
+        run_daemon(config, args)
         return
 
     import threading
 
     from jargon.menubar_macos import MenuBar
 
-    menubar = None
-    daemon, server = _start_service(config, on_state_change=lambda s: menubar and menubar.show(s))
-    menubar = MenuBar(on_toggle=daemon.toggle)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    service = _Service(config)
+
+    def change_hotkey(hotkey: str) -> None:
+        service.listen_for_hotkey(hotkey)
+        cfg.save({"hotkey": hotkey})
+
+    menubar = MenuBar(
+        config.hotkey, on_toggle=service.daemon.toggle, on_change_hotkey=change_hotkey
+    )
+    service.on_state_change = menubar.show
+    service.on_output = menubar.show_result
+    service.listen_for_hotkey(config.hotkey)
+    threading.Thread(target=service.server.serve_forever, daemon=True).start()
     try:
         menubar.run()  # macOS needs its event loop on the main thread
     finally:
-        daemon.shutdown()
-        server.shutdown()
-        server.server_close()
+        service.server.shutdown()
+        service.close()
 
 
-def _start_service(config: cfg.Config, on_state_change=None) -> tuple:
-    from jargon.audio import Recorder
-    from jargon.daemon import Daemon
-    from jargon.feedback import Feedback
-    from jargon.output import make_output
-    from jargon.transcriber import Transcriber
+class _Service:
+    """The daemon, its localhost server and (on Windows/macOS) its hotkey listener."""
 
-    extra = {"on_state_change": on_state_change} if on_state_change else {}
-    daemon = Daemon(
-        recorder=Recorder(config.input_device),
-        transcriber=Transcriber(config.model_path, config.threads),
-        output=make_output(config.output),
-        feedback=Feedback(config.sounds),
-        max_record_seconds=config.max_record_seconds,
-        idle_unload_seconds=config.idle_unload_minutes * 60,
-        **extra,
-    )
+    def __init__(self, config: cfg.Config) -> None:
+        from jargon.audio import Recorder
+        from jargon.daemon import Daemon
+        from jargon.feedback import Feedback
+        from jargon.output import make_output
+        from jargon.transcriber import Transcriber
 
-    def handle(command: str) -> str:
-        if command == "toggle":
-            daemon.toggle()
-        elif command != "status":
-            return f"error: unknown command '{command}'"
-        return daemon.state.value
+        self.on_state_change: Callable[[object], None] = lambda state: None
+        self.on_output: Callable[[str], None] = lambda how: None
+        self._stop_hotkey: Callable[[], None] = lambda: None
+        output = make_output(config.output)
 
-    try:
-        server = ipc.Server(config.port, handle)
-    except OSError:
-        log.info("Port %d is in use; Jargon is already running", config.port)
-        sys.exit(0)
+        def deliver(text: str) -> None:
+            self.on_output(output(text))
 
-    if not cfg.IS_LINUX:
+        self.daemon = Daemon(
+            recorder=Recorder(config.input_device),
+            transcriber=Transcriber(config.model_path, config.threads),
+            output=deliver,
+            feedback=Feedback(config.sounds),
+            max_record_seconds=config.max_record_seconds,
+            idle_unload_seconds=config.idle_unload_minutes * 60,
+            on_state_change=lambda state: self.on_state_change(state),
+        )
+        try:
+            self.server = ipc.Server(config.port, self._handle)
+        except OSError:
+            log.info("Port %d is in use; Jargon is already running", config.port)
+            sys.exit(0)
+        log.info("Jargon ready on %s:%d (model: %s)", ipc.HOST, config.port, config.model)
+
+    def listen_for_hotkey(self, hotkey: str) -> None:
+        if cfg.IS_LINUX:
+            return  # GNOME's own shortcut runs `jargon toggle`
         from jargon.hotkey import listen
 
-        listen(config.hotkey, daemon.toggle)
-        log.info("Hotkey %s active", config.hotkey)
+        self._stop_hotkey()
+        self._stop_hotkey = listen(hotkey, self.daemon.toggle)
+        log.info("Hotkey %s active", hotkey)
 
-    log.info("Jargon ready on %s:%d (model: %s)", ipc.HOST, config.port, config.model)
-    return daemon, server
+    def close(self) -> None:
+        self._stop_hotkey()
+        self.daemon.shutdown()
+        self.server.server_close()
+
+    def _handle(self, command: str) -> str:
+        if command == "toggle":
+            self.daemon.toggle()
+        elif command != "status":
+            return f"error: unknown command '{command}'"
+        return self.daemon.state.value
 
 
 def toggle(config: cfg.Config, _args: argparse.Namespace) -> None:

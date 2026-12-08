@@ -50,6 +50,9 @@ class FakeFeedback:
     def stop(self):
         self.events.append("stop")
 
+    def done(self):
+        self.events.append("done")
+
     def error(self):
         self.events.append("error")
 
@@ -96,7 +99,7 @@ def test_full_dictation_cycle(h):
 
     assert h.daemon.state is State.IDLE
     assert h.typed == ["hello world"]
-    assert h.feedback.events == ["start", "stop"]
+    assert h.feedback.events == ["start", "stop", "done"]
 
 
 def test_model_preloads_while_recording(h):

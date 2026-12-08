@@ -90,3 +90,20 @@ def load(path: Path | None = None) -> Config:
     if config.output not in OUTPUT_MODES:
         raise ConfigError(f"{path}: 'output' must be one of {', '.join(OUTPUT_MODES)}")
     return config
+
+
+def save(updates: dict[str, str | int | bool], path: Path | None = None) -> None:
+    """Change settings in the config file, keeping the others."""
+    path = path or config_dir() / "config.toml"
+    raw = tomllib.loads(path.read_text()) if path.exists() else {}
+    raw.update(updates)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{key} = {_toml_value(value)}\n" for key, value in raw.items()))
+
+
+def _toml_value(value: str | int | bool) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'

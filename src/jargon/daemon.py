@@ -31,6 +31,7 @@ class Transcriber(Protocol):
 class Feedback(Protocol):
     def start(self) -> None: ...
     def stop(self) -> None: ...
+    def done(self) -> None: ...
     def error(self) -> None: ...
 
 
@@ -139,6 +140,7 @@ class Daemon:
             text = self._transcriber.transcribe(speech)
             if text:
                 self._output(text)
+                self._feedback.done()
         except Exception:
             log.exception("Transcription failed")
             self._feedback.error()

@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
 
-Output = Callable[[str], None]
+Output = Callable[[str], str]  # delivers text, returns how: "typed" or "copied"
 
 log = logging.getLogger(__name__)
 
@@ -33,16 +33,18 @@ def copy_to_clipboard(text: str) -> None:
         _run(["wl-copy"], text.encode())
 
 
-def type_text(text: str) -> None:
+def type_text(text: str) -> str:
     if IS_LINUX:
         _run(["ydotool", "type", "--", text])  # GNOME blocks app-level typing
     elif IS_MACOS and not _macos_may_type():
         log.warning("No Accessibility permission; copied to the clipboard instead")
         copy_to_clipboard(text.strip())
+        return "copied"
     else:
         from pynput.keyboard import Controller
 
         Controller().type(text)
+    return "typed"
 
 
 def _macos_may_type() -> bool:
@@ -58,4 +60,9 @@ def make_output(mode: str) -> Output:
     if mode == "type":
         # Trailing space so consecutive dictations don't run together.
         return lambda text: type_text(text + " ")
-    return copy_to_clipboard
+
+    def copy(text: str) -> str:
+        copy_to_clipboard(text)
+        return "copied"
+
+    return copy
