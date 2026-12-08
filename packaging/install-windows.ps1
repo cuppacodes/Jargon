@@ -10,7 +10,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 }
 
 Write-Host "==> Installing jargon"
-uv tool install --force --overrides "$repo\packaging\uv-overrides.txt" $repo
+uv tool install --force $repo
 $bin = (uv tool dir --bin).Trim()
 
 Write-Host "==> Downloading the speech model"

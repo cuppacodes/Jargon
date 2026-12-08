@@ -14,7 +14,7 @@ is_mac = sys.platform == "darwin"
 datas = [(model_dir, f"models/{model_name}")]
 binaries = []
 hiddenimports = []
-for package in ("ctranslate2", "faster_whisper", "tokenizers"):
+for package in ("ctranslate2", "faster_whisper", "tokenizers", "onnx_asr", "onnxruntime"):
     d, b, h = collect_all(package)
     datas += d
     binaries += b
@@ -36,7 +36,7 @@ a = Analysis(
     binaries=binaries,
     hiddenimports=hiddenimports,
     runtime_hooks=runtime_hooks,
-    excludes=["onnxruntime", "tkinter"],
+    excludes=["tkinter"],
 )
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="jargon", console=not is_mac)

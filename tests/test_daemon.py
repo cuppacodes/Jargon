@@ -9,13 +9,19 @@ SILENCE = np.zeros(SAMPLE_RATE, dtype=np.float32)
 
 
 class FakeRecorder:
-    def __init__(self, audio=SPEECH, fail=False):
+    """Plays back `audio` at stop(); `live` chunks are handed out one per take()."""
+
+    def __init__(self, audio=SPEECH, fail=False, live=()):
         self.audio, self.fail, self.recording = audio, fail, False
+        self.live = list(live)
 
     def start(self):
         if self.fail:
             raise OSError("no microphone")
         self.recording = True
+
+    def take(self):
+        return self.live.pop(0) if self.live else np.zeros(0, dtype=np.float32)
 
     def stop(self):
         self.recording = False
@@ -25,6 +31,7 @@ class FakeRecorder:
 class FakeTranscriber:
     def __init__(self, text="hello world", missing=False):
         self.text, self.missing, self.loaded = text, missing, False
+        self.calls = 0
 
     def check(self):
         if self.missing:
@@ -37,7 +44,8 @@ class FakeTranscriber:
         self.loaded = False
 
     def transcribe(self, audio):
-        return self.text
+        self.calls += 1
+        return self.text if isinstance(self.text, str) else self.text[self.calls - 1]
 
 
 class FakeFeedback:
@@ -60,7 +68,7 @@ class FakeFeedback:
 class Harness:
     """A daemon whose background work is queued, so tests control when it runs."""
 
-    def __init__(self, recorder=None, transcriber=None):
+    def __init__(self, recorder=None, transcriber=None, **options):
         self.recorder = recorder or FakeRecorder()
         self.transcriber = transcriber or FakeTranscriber()
         self.feedback = FakeFeedback()
@@ -74,6 +82,7 @@ class Harness:
             max_record_seconds=3600,
             idle_unload_seconds=0,
             run_in_background=self.pending.append,
+            **options,
         )
 
     def run_background(self):
@@ -171,3 +180,64 @@ def test_state_changes_are_reported():
     h.daemon.toggle()
     h.run_background()
     assert seen == [State.RECORDING, State.TRANSCRIBING, State.IDLE]
+
+
+PAUSE = np.zeros(SAMPLE_RATE, dtype=np.float32)
+
+
+def phrase_harness(live_output):
+    recorder = FakeRecorder(audio=np.concatenate([SPEECH, PAUSE]), live=[SPEECH, PAUSE])
+    transcriber = FakeTranscriber(text=["first phrase", "second phrase"])
+    return Harness(recorder, transcriber, phrase_mode=True, live_output=live_output)
+
+
+def test_phrase_mode_outputs_each_phrase_while_recording():
+    h = phrase_harness(live_output=True)
+    h.daemon.toggle()
+    h.daemon._poll_phrases()  # speech so far, no pause yet
+    h.daemon._poll_phrases()  # a pause: the first phrase is queued
+    assert h.transcriber.calls == 0  # queued, not yet transcribed
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["first phrase", "second phrase"]
+    assert h.feedback.events[-1] == "done"
+    assert h.daemon.state is State.IDLE
+
+
+def test_phrase_mode_without_live_output_joins_at_the_end():
+    h = phrase_harness(live_output=False)
+    h.daemon.toggle()
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["first phrase second phrase"]
+
+
+def test_transcription_error_still_outputs_other_phrases():
+    h = phrase_harness(live_output=True)
+
+    def flaky(audio):
+        h.transcriber.calls += 1
+        if h.transcriber.calls == 1:
+            raise RuntimeError("boom")
+        return "second phrase"
+
+    h.transcriber.transcribe = flaky
+    h.daemon.toggle()
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["second phrase"]
+    assert h.feedback.events[-1] == "error"
+    assert h.daemon.state is State.IDLE
+
+
+def test_phrase_mode_can_be_switched_on_for_the_next_recording():
+    h = phrase_harness(live_output=True)
+    h.daemon.set_phrase_mode(False, live_output=False)
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["first phrase"]  # one transcription of the whole recording

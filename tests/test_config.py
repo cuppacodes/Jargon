@@ -39,7 +39,7 @@ def test_invalid_output_mode_is_rejected(tmp_path):
 
 def test_models_dir_override(monkeypatch, tmp_path):
     monkeypatch.setenv("JARGON_MODELS_DIR", str(tmp_path))
-    assert Config(model="base.en").model_path == tmp_path / "base.en"
+    assert Config(engine="whisper", model="base.en").model_path == tmp_path / "base.en"
 
 
 @pytest.mark.parametrize(("linux", "expected"), [(True, "clipboard"), (False, "type")])
@@ -58,7 +58,7 @@ def test_bundled_model_used_when_not_downloaded(monkeypatch, tmp_path):
     (bundle / "models" / "base.en" / "model.bin").touch()
     monkeypatch.setenv("JARGON_MODELS_DIR", str(tmp_path / "downloads"))
     monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-    assert Config(model="base.en").model_path == bundle / "models" / "base.en"
+    assert Config(engine="whisper", model="base.en").model_path == bundle / "models" / "base.en"
 
 
 def test_downloaded_model_wins_over_bundled(monkeypatch, tmp_path):
@@ -69,7 +69,9 @@ def test_downloaded_model_wins_over_bundled(monkeypatch, tmp_path):
         (tmp_path / root / "base.en" / "model.bin").touch()
     monkeypatch.setenv("JARGON_MODELS_DIR", str(tmp_path / "downloads"))
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
-    assert Config(model="base.en").model_path == tmp_path / "downloads" / "base.en"
+    assert (
+        Config(engine="whisper", model="base.en").model_path == tmp_path / "downloads" / "base.en"
+    )
 
 
 def test_save_keeps_other_settings(tmp_path):
@@ -80,3 +82,15 @@ def test_save_keeps_other_settings(tmp_path):
     config = load(path)
     assert (config.model, config.sounds, config.threads) == ("base.en", False, 2)
     assert config.hotkey == '<ctrl>+"x"'
+
+
+def test_parakeet_is_default_and_ignores_whisper_model(monkeypatch, tmp_path):
+    monkeypatch.setenv("JARGON_MODELS_DIR", str(tmp_path))
+    config = Config(model="base.en")
+    assert config.engine == "parakeet"
+    assert config.model_path == tmp_path / "parakeet-tdt-0.6b-v2"
+
+
+def test_unknown_engine_is_rejected(tmp_path):
+    with pytest.raises(ConfigError, match="engine"):
+        load(write(tmp_path, 'engine = "telepathy"\n'))

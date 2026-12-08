@@ -39,9 +39,13 @@ def bundled_models_dir() -> Path | None:
     return Path(bundle) / "models" if bundle else None
 
 
+PARAKEET_MODEL = "parakeet-tdt-0.6b-v2"
+
+
 @dataclass(frozen=True)
 class Config:
-    model: str = "distil-small.en"
+    engine: str = "parakeet"  # or "whisper"
+    model: str = "distil-small.en"  # whisper only
     threads: int = 4
     output: str = field(default_factory=lambda: "clipboard" if IS_LINUX else "type")
     idle_unload_minutes: int = 10
@@ -49,20 +53,30 @@ class Config:
     port: int = 47811
     input_device: str = ""
     sounds: bool = True
+    phrase_mode: bool = False  # transcribe and output each phrase when you pause
     hotkey: str = "<ctrl>+<alt>+j"  # Windows/macOS; on Linux bind `jargon toggle` in GNOME.
+
+    @property
+    def model_name(self) -> str:
+        return PARAKEET_MODEL if self.engine == "parakeet" else self.model
 
     @property
     def model_path(self) -> Path:
         """The downloaded model if present, else the one bundled with the app."""
-        downloaded = models_dir() / self.model
+        downloaded = models_dir() / self.model_name
         bundle = bundled_models_dir()
-        bundled = bundle / self.model if bundle else None
-        if bundled and (bundled / "model.bin").exists() and not (downloaded / "model.bin").exists():
+        bundled = bundle / self.model_name if bundle else None
+        if bundled and _has_files(bundled) and not _has_files(downloaded):
             return bundled
         return downloaded
 
 
+def _has_files(folder: Path) -> bool:
+    return folder.is_dir() and any(folder.iterdir())
+
+
 OUTPUT_MODES = ("clipboard", "type")
+ENGINES = ("parakeet", "whisper")
 
 
 class ConfigError(ValueError):
@@ -87,6 +101,8 @@ def load(path: Path | None = None) -> Config:
             raise ConfigError(f"{path}: '{key}' must be {known[key].__name__}")
 
     config = Config(**raw)
+    if config.engine not in ENGINES:
+        raise ConfigError(f"{path}: 'engine' must be one of {', '.join(ENGINES)}")
     if config.output not in OUTPUT_MODES:
         raise ConfigError(f"{path}: 'output' must be one of {', '.join(OUTPUT_MODES)}")
     return config

@@ -37,6 +37,9 @@ class _Actions(NSObject):
     def toggle_(self, _sender: object) -> None:
         type(self).menubar.on_toggle()
 
+    def phraseMode_(self, _sender: object) -> None:
+        type(self).menubar.toggle_phrase_mode()
+
     def changeShortcut_(self, _sender: object) -> None:
         type(self).menubar.ask_for_shortcut()
 
@@ -53,9 +56,13 @@ class MenuBar:
         hotkey: str,
         on_toggle: Callable[[], None],
         on_change_hotkey: Callable[[str], None],
+        phrase_mode: bool,
+        on_change_phrase_mode: Callable[[bool], None],
     ) -> None:
         self.on_toggle = on_toggle
         self._on_change_hotkey = on_change_hotkey
+        self._phrase_mode = phrase_mode
+        self._on_change_phrase_mode = on_change_phrase_mode
         self._hotkey = hotkey
         self._state = State.IDLE
         self._result = ""
@@ -73,6 +80,7 @@ class MenuBar:
         self._status.setEnabled_(False)
         self._toggle = self._add(menu, "", "toggle:")
         menu.addItem_(NSMenuItem.separatorItem())
+        self._phrase_item = self._add(menu, "Type as I pause", "phraseMode:")
         self._add(menu, "Change shortcut…", "changeShortcut:")
         self._add(menu, "Permissions…", "permissions:")
         menu.addItem_(NSMenuItem.separatorItem())
@@ -94,6 +102,11 @@ class MenuBar:
         AppHelper.runEventLoop()
 
     # Main thread only.
+
+    def toggle_phrase_mode(self) -> None:
+        self._phrase_mode = not self._phrase_mode
+        self._on_change_phrase_mode(self._phrase_mode)
+        self._refresh()
 
     def ask_for_shortcut(self) -> None:
         field = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 240, 24))
@@ -157,6 +170,7 @@ class MenuBar:
         verb = "Stop" if self._state is State.RECORDING else "Start"
         self._toggle.setTitle_(f"{verb} dictation  ({key})")
         self._toggle.setEnabled_(self._state is not State.TRANSCRIBING)
+        self._phrase_item.setState_(1 if self._phrase_mode else 0)  # checkmark
 
     def _add(self, menu: NSMenu, title: str, action: str | None, key: str = "") -> NSMenuItem:
         entry = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, key)

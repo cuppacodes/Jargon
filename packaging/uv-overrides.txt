@@ -1,4 +1,0 @@
-# Passed to `uv tool install --overrides` by the install scripts (keep in sync with
-# [tool.uv] in pyproject.toml). Skips onnxruntime: faster-whisper only needs it for
-# Silero VAD, which Jargon doesn't use.
-onnxruntime; sys_platform == "never"

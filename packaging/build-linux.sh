@@ -4,17 +4,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-model="${JARGON_MODEL:-distil-small.en}"
+engine="${JARGON_ENGINE:-parakeet}"  # the model bundled in the app
 arch="$(uname -m)"
 build=build/linux
 rm -rf "$build" dist/jargon
 mkdir -p "$build" dist
 
 echo "==> Fetching the model"
-JARGON_MODELS_DIR="$build/models" uv run --frozen jargon download --model "$model"
+JARGON_MODELS_DIR="$build/models" uv run --frozen jargon download --engine "$engine"
+model_dir="$(find "$build/models" -mindepth 1 -maxdepth 1 -type d | head -1)"
+rm -rf "$model_dir/.cache"  # download bookkeeping, not needed in the app
 
 echo "==> Freezing the app"
-JARGON_MODEL_DIR="$build/models/$model" \
+JARGON_MODEL_DIR="$model_dir" \
 JARGON_PORTAUDIO="$(ldconfig -p | awk '/libportaudio.so.2 /{print $NF; exit}')" \
 JARGON_WL_COPY="$(command -v wl-copy)" \
     uv run --frozen --group build pyinstaller --noconfirm \

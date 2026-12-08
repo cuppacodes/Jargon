@@ -4,20 +4,25 @@ from __future__ import annotations
 
 import enum
 import logging
+import queue
 import threading
+import time
 from collections.abc import Callable
 from typing import Protocol
 
 import numpy as np
 
 from jargon.output import Output
-from jargon.trim import trim_silence
+from jargon.trim import find_phrase_end, trim_silence
 
 log = logging.getLogger(__name__)
+
+PAUSE_POLL_SECONDS = 0.2
 
 
 class Recorder(Protocol):
     def start(self) -> None: ...
+    def take(self) -> np.ndarray: ...
     def stop(self) -> np.ndarray: ...
 
 
@@ -56,7 +61,12 @@ class Daemon:
         idle_unload_seconds: float = 600,
         run_in_background: Callable[[Callable[[], None]], None] = _in_thread,
         on_state_change: Callable[[State], None] = lambda state: None,
+        phrase_mode: bool = False,
+        live_output: bool = False,
     ) -> None:
+        """phrase_mode: transcribe each phrase when the speaker pauses, not only at the end.
+        live_output: output each phrase as soon as it's ready (else all at once at the end).
+        """
         self._recorder = recorder
         self._transcriber = transcriber
         self._output = output
@@ -65,12 +75,17 @@ class Daemon:
         self._idle_unload_seconds = idle_unload_seconds
         self._background = run_in_background
         self._on_state_change = on_state_change
+        self._phrase_mode = phrase_mode
+        self._live_output = live_output
 
         self._lock = threading.Lock()
         self._state = State.IDLE
         self._recording_id = 0
         self._max_timer: threading.Timer | None = None
         self._idle_timer: threading.Timer | None = None
+        self._unsplit = np.zeros(0, dtype=np.float32)  # audio not yet queued as a phrase
+        self._segments: queue.Queue[np.ndarray | None] = queue.Queue()
+        self._worker_running = False
 
     @property
     def state(self) -> State:
@@ -84,6 +99,11 @@ class Daemon:
                 self._stop_recording()
             else:
                 log.info("Still transcribing; toggle ignored")
+
+    def set_phrase_mode(self, phrase_mode: bool, live_output: bool) -> None:
+        """Takes effect from the next recording."""
+        with self._lock:
+            self._phrase_mode, self._live_output = phrase_mode, live_output
 
     def shutdown(self) -> None:
         for timer in (self._max_timer, self._idle_timer):
@@ -108,15 +128,35 @@ class Daemon:
             self._idle_timer.cancel()
         # Load the model while the user speaks, so it is ready when they stop.
         self._background(self._preload)
+        self._unsplit = np.zeros(0, dtype=np.float32)
+        self._segments = queue.Queue()
+        if self._phrase_mode:
+            self._background(lambda rid=self._recording_id: self._watch_for_pauses(rid))
         self._max_timer = self._timer(self._max_record_seconds, self._auto_stop, self._recording_id)
 
     def _stop_recording(self) -> None:
         if self._max_timer:
             self._max_timer.cancel()
-        audio = self._recorder.stop()
+        audio = np.concatenate([self._unsplit, self._recorder.stop()])
+        self._unsplit = np.zeros(0, dtype=np.float32)
         self._feedback.stop()
         self._set_state(State.TRANSCRIBING)
-        self._background(lambda: self._finish(audio))
+        self._queue(audio)
+        self._queue(None)  # end of this dictation
+
+    def _poll_phrases(self) -> None:
+        """Queue the next phrase if the speaker has paused since the last one."""
+        self._unsplit = np.concatenate([self._unsplit, self._recorder.take()])
+        end = find_phrase_end(self._unsplit)
+        if end is not None:
+            self._queue(self._unsplit[:end])
+            self._unsplit = self._unsplit[end:]
+
+    def _queue(self, segment: np.ndarray | None) -> None:
+        self._segments.put(segment)
+        if not self._worker_running:
+            self._worker_running = True
+            self._background(lambda q=self._segments: self._transcribe_all(q))
 
     def _auto_stop(self, recording_id: int) -> None:
         with self._lock:
@@ -130,22 +170,46 @@ class Daemon:
         except Exception:
             log.exception("Could not load model")  # reported again when transcribing
 
-    def _finish(self, audio: np.ndarray) -> None:
+    # The methods below run in background threads.
+
+    def _watch_for_pauses(self, recording_id: int) -> None:
+        while True:
+            time.sleep(PAUSE_POLL_SECONDS)
+            with self._lock:
+                if self._state is not State.RECORDING or self._recording_id != recording_id:
+                    return
+                self._poll_phrases()
+
+    def _transcribe_all(self, segments: queue.Queue[np.ndarray | None]) -> None:
+        """Transcribe queued audio in order until the end-of-dictation marker."""
+        texts: list[str] = []
+        failed = False
+        while (segment := segments.get()) is not None:
+            try:
+                speech = trim_silence(segment)
+                text = self._transcriber.transcribe(speech) if speech is not None else ""
+                if text:
+                    texts.append(text)
+                    if self._live_output:
+                        self._output(text)
+            except Exception:
+                log.exception("Transcription failed")
+                failed = True
         try:
-            speech = trim_silence(audio)
-            if speech is None:
-                log.info("Nothing heard")
+            if texts and not self._live_output:
+                self._output(" ".join(texts))
+            if failed or not texts:
+                if not texts:
+                    log.info("Nothing heard")
                 self._feedback.error()
-                return
-            text = self._transcriber.transcribe(speech)
-            if text:
-                self._output(text)
+            else:
                 self._feedback.done()
         except Exception:
-            log.exception("Transcription failed")
+            log.exception("Output failed")
             self._feedback.error()
         finally:
             with self._lock:
+                self._worker_running = False
                 self._set_state(State.IDLE)
                 if self._idle_unload_seconds > 0:
                     self._idle_timer = self._timer(

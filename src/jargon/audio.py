@@ -31,6 +31,12 @@ class Recorder:
         )
         self._stream.start()
 
+    def take(self) -> np.ndarray:
+        """Audio recorded since the last take() or start(), without stopping."""
+        with self._lock:
+            chunks, self._chunks = self._chunks, []
+        return np.concatenate(chunks)[:, 0] if chunks else np.zeros(0, dtype=np.float32)
+
     def stop(self) -> np.ndarray:
         if self._stream is not None:
             self._stream.stop()

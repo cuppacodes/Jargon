@@ -23,7 +23,8 @@ def main(argv: list[str] | None = None) -> None:
     transcribe = commands.add_parser("transcribe", help="transcribe a WAV file (to check a setup)")
     transcribe.add_argument("file", help="path to a .wav file")
     download = commands.add_parser("download", help="download the speech model")
-    download.add_argument("--model", help="model name (default: from config)")
+    download.add_argument("--engine", choices=cfg.ENGINES, help="default: from config")
+    download.add_argument("--model", help="whisper model name (default: from config)")
     args = parser.parse_args(argv)
 
     try:
@@ -75,8 +76,16 @@ def run_app(config: cfg.Config, args: argparse.Namespace) -> None:
         service.listen_for_hotkey(hotkey)
         cfg.save({"hotkey": hotkey})
 
+    def change_phrase_mode(on: bool) -> None:
+        service.daemon.set_phrase_mode(on, live_output=on and config.output == "type")
+        cfg.save({"phrase_mode": on})
+
     menubar = MenuBar(
-        config.hotkey, on_toggle=service.daemon.toggle, on_change_hotkey=change_hotkey
+        config.hotkey,
+        on_toggle=service.daemon.toggle,
+        on_change_hotkey=change_hotkey,
+        phrase_mode=config.phrase_mode,
+        on_change_phrase_mode=change_phrase_mode,
     )
     service.on_state_change = menubar.show
     service.on_output = menubar.show_result
@@ -109,10 +118,13 @@ class _Service:
 
         self.daemon = Daemon(
             recorder=Recorder(config.input_device),
-            transcriber=Transcriber(config.model_path, config.threads),
+            transcriber=Transcriber(config.model_path, config.threads, config.engine),
             output=deliver,
             feedback=Feedback(config.sounds),
             max_record_seconds=config.max_record_seconds,
+            phrase_mode=config.phrase_mode,
+            # Typing can follow you phrase by phrase; the clipboard gets everything at the end.
+            live_output=config.phrase_mode and config.output == "type",
             idle_unload_seconds=config.idle_unload_minutes * 60,
             on_state_change=lambda state: self.on_state_change(state),
         )
@@ -158,19 +170,24 @@ def transcribe_file(config: cfg.Config, args: argparse.Namespace) -> None:
     from jargon.transcriber import ModelMissingError, Transcriber
 
     try:
-        print(Transcriber(config.model_path, config.threads).transcribe(read_wav(args.file)))
+        transcriber = Transcriber(config.model_path, config.threads, config.engine)
+        print(transcriber.transcribe(read_wav(args.file)))
     except (OSError, ValueError, ModelMissingError) as e:
         sys.exit(f"jargon: {e}")
 
 
 def fetch(config: cfg.Config, args: argparse.Namespace) -> None:
+    import dataclasses
+
     from jargon.transcriber import download
 
-    model = args.model or config.model
-    target = cfg.models_dir() / model
+    config = dataclasses.replace(
+        config, engine=args.engine or config.engine, model=args.model or config.model
+    )
+    model, target = config.model_name, cfg.models_dir() / config.model_name
     print(f"Downloading {model} to {target} ...")
     try:
-        download(model, target)
+        download(config.engine, model, target)
     except Exception as e:
         sys.exit(f"jargon: download failed: {e}")
     print("Done.")

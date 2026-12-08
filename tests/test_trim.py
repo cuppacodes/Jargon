@@ -1,6 +1,6 @@
 import numpy as np
 
-from jargon.trim import SAMPLE_RATE, trim_silence
+from jargon.trim import SAMPLE_RATE, find_phrase_end, trim_silence
 
 
 def tone(seconds: float, amplitude: float = 0.5) -> np.ndarray:
@@ -37,3 +37,19 @@ def test_too_short_sound_returns_none():
 
 def test_empty_audio_returns_none():
     assert trim_silence(np.zeros(0, dtype=np.float32)) is None
+
+
+def test_phrase_end_after_pause():
+    audio = np.concatenate([tone(1), silence(1)])
+    end = find_phrase_end(audio)
+    assert end is not None
+    assert 1.0 <= end / SAMPLE_RATE <= 1.25  # just after the speech, before the rest
+
+
+def test_no_phrase_end_while_still_speaking_or_short_pause():
+    assert find_phrase_end(tone(2)) is None
+    assert find_phrase_end(np.concatenate([tone(1), silence(0.3)])) is None
+
+
+def test_no_phrase_end_in_pure_silence():
+    assert find_phrase_end(silence(3)) is None
