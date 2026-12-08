@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import platform
 from collections.abc import Callable
 
 from jargon.config import IS_MACOS
@@ -63,6 +64,12 @@ def friendly(hotkey: str) -> str:
     return "+".join([*(names.get(m, m) for m in mods), key.strip("<>")])
 
 
+def typing_permission() -> str:
+    """macOS 27.3 moved the right to type into other apps out of Accessibility."""
+    version = tuple(int(n) for n in (platform.mac_ver()[0] or "0").split(".")[:2])
+    return "System & App Protection Override" if version >= (27, 3) else "Accessibility"
+
+
 def missing_macos_permissions() -> list[str]:
     """Names of the Privacy & Security lists Jargon still needs to be in."""
     try:
@@ -74,12 +81,12 @@ def missing_macos_permissions() -> list[str]:
     if not CGPreflightListenEventAccess():
         missing.append("Input Monitoring")
     if not AXIsProcessTrusted():
-        missing.append("Accessibility")
+        missing.append(typing_permission())
     return missing
 
 
 def request_macos_permissions() -> None:
-    """Ask macOS to list Jargon under Accessibility and Input Monitoring.
+    """Ask macOS to list Jargon under Input Monitoring and the typing permission.
 
     On some macOS versions this shows a prompt; on others Jargon must be added by hand
     (see the menu-bar app's setup note).
@@ -92,7 +99,9 @@ def request_macos_permissions() -> None:
         return
 
     if not AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: True}):
-        log.warning("Waiting for Accessibility permission (System Settings > Privacy & Security)")
+        log.warning(
+            "Waiting for %s permission (System Settings > Privacy & Security)", typing_permission()
+        )
     if not CGPreflightListenEventAccess():
         CGRequestListenEventAccess()
         log.warning(

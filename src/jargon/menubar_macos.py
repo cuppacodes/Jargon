@@ -24,8 +24,8 @@ from jargon.hotkey import describe, friendly, missing_macos_permissions, parse
 
 ICONS = {State.IDLE: "🎙", State.RECORDING: "🔴", State.TRANSCRIBING: "⏳"}
 RESULTS = {"copied": "Copied — press ⌘V to paste", "typed": "Typed"}
-SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_{}"
-PANES = {"Input Monitoring": "ListenEvent", "Accessibility": "Accessibility"}
+SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security"
+PANES = {"Input Monitoring": "?Privacy_ListenEvent", "Accessibility": "?Privacy_Accessibility"}
 OK = 1000  # NSAlertFirstButtonReturn
 
 
@@ -122,11 +122,9 @@ class MenuBar:
         if not missing:
             self._alert("All set", "Jargon has the permissions it needs.", ["OK"])
             return
-        uses = {
-            "Input Monitoring": "to hear the shortcut",
-            "Accessibility": "to type for you (otherwise text goes to the clipboard)",
-        }
-        steps = "\n".join(f"• {name}: {uses[name]}" for name in missing)
+        uses = {"Input Monitoring": "to hear the shortcut"}
+        typing = "to type for you (otherwise text goes to the clipboard)"
+        steps = "\n".join(f"• {name}: {uses.get(name, typing)}" for name in missing)
         answer = self._alert(
             "Jargon needs permission",
             f"{steps}\n\nIn each list, click +, choose Jargon from Applications and turn it on. "
@@ -134,8 +132,8 @@ class MenuBar:
             ["Open Settings", "Later"],
         )
         if answer == OK:
-            for name in missing:
-                url = NSURL.URLWithString_(SETTINGS_URL.format(PANES[name]))
+            for name in missing:  # panes without a known link open Privacy & Security
+                url = NSURL.URLWithString_(SETTINGS_URL + PANES.get(name, ""))
                 NSWorkspace.sharedWorkspace().openURL_(url)
 
     def _set(self, state: State | None = None, result: str | None = None) -> None:

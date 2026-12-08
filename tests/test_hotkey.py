@@ -30,3 +30,22 @@ def test_describe_and_friendly_round_trip():
     assert describe("<ctrl>+<alt>+j") == "⌃⌥J"
     assert describe("<cmd>+<shift>+<space>") == "⌘⇧SPACE"
     assert parse(friendly("<cmd>+<shift>+<f5>")) == "<cmd>+<shift>+<f5>"
+
+
+@pytest.mark.parametrize(
+    ("version", "name"),
+    [
+        ("27.3", "System & App Protection Override"),
+        ("28.0", "System & App Protection Override"),
+        ("27.2.1", "Accessibility"),
+        ("15.4", "Accessibility"),
+        ("", "Accessibility"),
+    ],
+)
+def test_typing_permission_name(monkeypatch, version, name):
+    import platform
+
+    from jargon.hotkey import typing_permission
+
+    monkeypatch.setattr(platform, "mac_ver", lambda: (version, ("", "", ""), ""))
+    assert typing_permission() == name

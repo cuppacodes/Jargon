@@ -49,8 +49,10 @@ A short high chime means the text is ready: typed, or on the clipboard.
 menu and open it again:
 
 - **Input Monitoring:** needed for the shortcut.
-- **Accessibility:** needed to type for you. Without it, text goes to the clipboard and
-  the menu says *Copied — press ⌘V to paste*.
+- **System & App Protection Override** (macOS 27.3 and later; **Accessibility** on
+  older versions): needed to type for you. Without it, text goes to the clipboard and
+  the menu says *Copied — press ⌘V to paste*. Since 27.3 the Accessibility list only
+  accepts assistive apps approved by Apple, so Jargon can't be added there.
 
 The menu's **Permissions…** item checks them and opens the right pages. Unsigned apps
 may need these granted again after you rebuild or update Jargon.
