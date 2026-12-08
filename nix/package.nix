@@ -5,6 +5,14 @@
   ydotool,
 }:
 
+let
+  # faster-whisper needs onnxruntime only for Silero VAD, which Jargon doesn't use.
+  faster-whisper = python3Packages.faster-whisper.overridePythonAttrs (old: {
+    dependencies = lib.filter (dep: (dep.pname or "") != "onnxruntime") old.dependencies;
+    pythonRemoveDeps = (old.pythonRemoveDeps or [ ]) ++ [ "onnxruntime" ];
+    doCheck = false; # its test suite exercises the VAD
+  });
+in
 python3Packages.buildPythonApplication {
   pname = "jargon";
   version = "0.1.0";
@@ -23,10 +31,10 @@ python3Packages.buildPythonApplication {
 
   build-system = [ python3Packages.hatchling ];
 
-  dependencies = with python3Packages; [
+  dependencies = [
     faster-whisper
-    numpy
-    sounddevice
+    python3Packages.numpy
+    python3Packages.sounddevice
   ];
 
   nativeCheckInputs = [ python3Packages.pytestCheckHook ];

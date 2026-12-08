@@ -16,7 +16,7 @@ if ! command -v uv >/dev/null; then
 fi
 
 echo "==> Installing jargon"
-uv tool install --force "$repo"
+uv tool install --force --overrides "$repo/packaging/uv-overrides.txt" "$repo"
 
 echo "==> Downloading the speech model"
 jargon download

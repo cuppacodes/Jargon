@@ -20,6 +20,12 @@ jargon = "jargon.cli:main"
 [project.gui-scripts]
 jargonw = "jargon.cli:main"
 
+[tool.uv]
+# faster-whisper needs onnxruntime only for its Silero VAD filter, which Jargon doesn't use
+# (it trims silence by loudness). The impossible marker keeps it from being installed.
+# Keep in sync with packaging/uv-overrides.txt, used by the install scripts.
+override-dependencies = ["onnxruntime; sys_platform == 'never'"]
+
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
 
