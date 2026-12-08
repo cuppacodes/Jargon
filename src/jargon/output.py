@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -9,6 +10,8 @@ from collections.abc import Callable
 from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
 
 Output = Callable[[str], None]
+
+log = logging.getLogger(__name__)
 
 
 class OutputError(RuntimeError):
@@ -33,10 +36,22 @@ def copy_to_clipboard(text: str) -> None:
 def type_text(text: str) -> None:
     if IS_LINUX:
         _run(["ydotool", "type", "--", text])  # GNOME blocks app-level typing
+    elif IS_MACOS and not _macos_may_type():
+        log.warning("No Accessibility permission; copied to the clipboard instead")
+        copy_to_clipboard(text.strip())
     else:
         from pynput.keyboard import Controller
 
         Controller().type(text)
+
+
+def _macos_may_type() -> bool:
+    """macOS silently drops simulated keys from apps without Accessibility permission."""
+    try:
+        from ApplicationServices import AXIsProcessTrusted
+    except ImportError:
+        return True
+    return bool(AXIsProcessTrusted())
 
 
 def make_output(mode: str) -> Output:

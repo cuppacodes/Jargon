@@ -11,6 +11,8 @@ dependencies = [
     "numpy>=1.24",
     "sounddevice>=0.4.6",
     "pynput>=1.7; sys_platform == 'win32' or sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=10; sys_platform == 'darwin'",  # menu-bar icon
+    "pyobjc-framework-ServiceManagement>=10; sys_platform == 'darwin'",  # login item
 ]
 
 [project.scripts]
@@ -28,6 +30,7 @@ override-dependencies = ["onnxruntime; sys_platform == 'never'"]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
+build = ["pyinstaller>=6.10"]  # packaging/build-*.sh
 
 [build-system]
 requires = ["hatchling"]

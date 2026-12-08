@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import socket
 import socketserver
 from collections.abc import Callable
@@ -25,7 +26,8 @@ class _RequestHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         command = self.rfile.readline(64).decode(errors="replace").strip()
         reply = self.server.handle_command(command)
-        self.wfile.write(reply.encode() + b"\n")
+        with contextlib.suppress(OSError):  # e.g. a shortcut that doesn't wait for replies
+            self.wfile.write(reply.encode() + b"\n")
 
 
 def send(port: int, command: str, timeout: float = 2.0) -> str:

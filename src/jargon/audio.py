@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import wave
 
 import numpy as np
 import sounddevice as sd
@@ -42,3 +43,17 @@ class Recorder:
     def _on_audio(self, data: np.ndarray, _frames: int, _time: object, _status: object) -> None:
         with self._lock:
             self._chunks.append(data.copy())
+
+
+def read_wav(path: str) -> np.ndarray:
+    """Read a 16-bit PCM WAV as 16 kHz mono float32, the format the model expects."""
+    with wave.open(path, "rb") as f:
+        if f.getsampwidth() != 2:
+            raise ValueError("only 16-bit PCM WAV files are supported")
+        rate, channels = f.getframerate(), f.getnchannels()
+        pcm = np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16)
+    audio = pcm.reshape(-1, channels).mean(axis=1) / 32768.0
+    if rate != SAMPLE_RATE:
+        positions = np.arange(0, len(audio), rate / SAMPLE_RATE)
+        audio = np.interp(positions, np.arange(len(audio)), audio)
+    return audio.astype(np.float32)

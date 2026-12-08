@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Jargon
+Comment=Offline voice dictation
+Exec=jargon
+Icon=jargon
+Categories=Utility;Accessibility;
+Terminal=false

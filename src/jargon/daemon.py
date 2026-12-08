@@ -54,6 +54,7 @@ class Daemon:
         max_record_seconds: float = 120,
         idle_unload_seconds: float = 600,
         run_in_background: Callable[[Callable[[], None]], None] = _in_thread,
+        on_state_change: Callable[[State], None] = lambda state: None,
     ) -> None:
         self._recorder = recorder
         self._transcriber = transcriber
@@ -62,6 +63,7 @@ class Daemon:
         self._max_record_seconds = max_record_seconds
         self._idle_unload_seconds = idle_unload_seconds
         self._background = run_in_background
+        self._on_state_change = on_state_change
 
         self._lock = threading.Lock()
         self._state = State.IDLE
@@ -98,7 +100,7 @@ class Daemon:
             self._feedback.error()
             return
 
-        self._state = State.RECORDING
+        self._set_state(State.RECORDING)
         self._recording_id += 1
         self._feedback.start()
         if self._idle_timer:
@@ -112,7 +114,7 @@ class Daemon:
             self._max_timer.cancel()
         audio = self._recorder.stop()
         self._feedback.stop()
-        self._state = State.TRANSCRIBING
+        self._set_state(State.TRANSCRIBING)
         self._background(lambda: self._finish(audio))
 
     def _auto_stop(self, recording_id: int) -> None:
@@ -142,11 +144,18 @@ class Daemon:
             self._feedback.error()
         finally:
             with self._lock:
-                self._state = State.IDLE
+                self._set_state(State.IDLE)
                 if self._idle_unload_seconds > 0:
                     self._idle_timer = self._timer(
                         self._idle_unload_seconds, self._transcriber.unload
                     )
+
+    def _set_state(self, state: State) -> None:
+        self._state = state
+        try:
+            self._on_state_change(state)
+        except Exception:
+            log.exception("State listener failed")
 
     @staticmethod
     def _timer(seconds: float, fn: Callable[..., None], *args: object) -> threading.Timer:

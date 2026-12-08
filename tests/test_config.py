@@ -48,3 +48,25 @@ def test_default_output_per_platform(monkeypatch, linux, expected):
 
     monkeypatch.setattr(config_module, "IS_LINUX", linux)
     assert Config().output == expected
+
+
+def test_bundled_model_used_when_not_downloaded(monkeypatch, tmp_path):
+    import sys
+
+    bundle = tmp_path / "bundle"
+    (bundle / "models" / "base.en").mkdir(parents=True)
+    (bundle / "models" / "base.en" / "model.bin").touch()
+    monkeypatch.setenv("JARGON_MODELS_DIR", str(tmp_path / "downloads"))
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    assert Config(model="base.en").model_path == bundle / "models" / "base.en"
+
+
+def test_downloaded_model_wins_over_bundled(monkeypatch, tmp_path):
+    import sys
+
+    for root in ("downloads", "bundle/models"):
+        (tmp_path / root / "base.en").mkdir(parents=True)
+        (tmp_path / root / "base.en" / "model.bin").touch()
+    monkeypatch.setenv("JARGON_MODELS_DIR", str(tmp_path / "downloads"))
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
+    assert Config(model="base.en").model_path == tmp_path / "downloads" / "base.en"

@@ -29,7 +29,38 @@ Measured on 4 CPU threads with the default model: ~10 s of speech is transcribed
 **Requirements:** 4 CPU cores, 6 GB RAM, a microphone, Python 3.11+ (installed for you by
 [uv](https://docs.astral.sh/uv/)).
 
-## Install
+## Get the app
+
+Jargon ships as a click-to-run app with the speech model built in: no Python, no
+download step, no terminal.
+
+| | File | First launch |
+|---|---|---|
+| **macOS** | `Jargon.dmg` | Drag Jargon to Applications and open it. It's unsigned, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. Then allow the microphone and Accessibility prompts. A 🎙 appears in the menu bar (🔴 while recording). |
+| **Linux** | `Jargon-x86_64.AppImage` | Make it executable (right-click → Properties → *Executable as Program*) and double-click. It adds itself to login items and binds **Ctrl+Alt+J** in GNOME. |
+
+Jargon starts at login from then on. Press the hotkey (**Ctrl+Option+J** on macOS,
+**Ctrl+Alt+J** on Linux), speak, press again.
+
+On a Mac without Accessibility permission, text goes to the clipboard instead of
+being typed; paste with Cmd+V.
+
+### Building the apps
+
+Each app is built on its own OS (the builds can't cross-compile):
+
+```sh
+./packaging/build-macos.sh    # on a Mac   → dist/Jargon.dmg
+./packaging/build-linux.sh    # on Ubuntu  → dist/Jargon-x86_64.AppImage
+```
+
+Both need [uv](https://docs.astral.sh/uv/). The Linux build also needs
+`sudo apt install libportaudio2 wl-clipboard`. The AppImage runs on distributions at least
+as new as the one it was built on.
+
+Check any install with `jargon transcribe some-recording.wav`.
+
+## Install from source (command line)
 
 ### Ubuntu
 
@@ -167,6 +198,8 @@ On NixOS, `nix develop` gives a shell with uv and PortAudio. `nix build` builds 
 | `ipc.py` | Localhost protocol between `toggle` and the daemon |
 | `hotkey.py` | Global hotkey (Windows, macOS) |
 | `config.py` | Config file and paths |
+| `autosetup.py` | Packaged app's first-launch setup (login item, GNOME shortcut) |
+| `menubar_macos.py` | macOS menu-bar icon |
 
 `daemon.py` depends only on small interfaces, so swapping the engine (e.g. whisper.cpp)
 or adding a tray icon means adding a class, not rewriting the flow.

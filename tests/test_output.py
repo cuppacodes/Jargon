@@ -40,3 +40,13 @@ def test_linux_types_with_ydotool(monkeypatch):
     monkeypatch.setattr(output, "_run", lambda cmd, data=None: calls.append(cmd))
     output.type_text("hi")
     assert calls == [["ydotool", "type", "--", "hi"]]
+
+
+def test_macos_without_permission_falls_back_to_clipboard(monkeypatch):
+    copied = []
+    monkeypatch.setattr(output, "IS_LINUX", False)
+    monkeypatch.setattr(output, "IS_MACOS", True)
+    monkeypatch.setattr(output, "_macos_may_type", lambda: False)
+    monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
+    output.type_text("hello ")
+    assert copied == ["hello"]

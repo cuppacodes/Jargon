@@ -158,3 +158,13 @@ def test_stale_auto_stop_does_not_end_a_new_recording(h):
     h.daemon.toggle()  # second recording
     h.daemon._auto_stop(recording_id=1)  # timer left over from the first
     assert h.daemon.state is State.RECORDING
+
+
+def test_state_changes_are_reported():
+    seen = []
+    h = Harness()
+    h.daemon._on_state_change = seen.append
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    assert seen == [State.RECORDING, State.TRANSCRIBING, State.IDLE]

@@ -1,4 +1,4 @@
-"""Command-line entry point: `jargon daemon | toggle | status | download`."""
+"""Command-line entry point: `jargon daemon | app | toggle | status | transcribe | download`."""
 
 from __future__ import annotations
 
@@ -16,8 +16,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="jargon", description="Offline voice dictation.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("daemon", help="run the background dictation service")
+    commands.add_parser("app", help="run as the packaged app (first-launch setup, menu bar)")
     commands.add_parser("toggle", help="start or stop dictation")
     commands.add_parser("status", help="show whether the daemon is idle, recording or busy")
+    transcribe = commands.add_parser("transcribe", help="transcribe a WAV file (to check a setup)")
+    transcribe.add_argument("file", help="path to a .wav file")
     download = commands.add_parser("download", help="download the speech model")
     download.add_argument("--model", help="model name (default: from config)")
     args = parser.parse_args(argv)
@@ -27,19 +30,64 @@ def main(argv: list[str] | None = None) -> None:
     except cfg.ConfigError as e:
         sys.exit(f"jargon: {e}")
 
-    handlers = {"daemon": run_daemon, "toggle": toggle, "status": status, "download": fetch}
+    handlers = {
+        "daemon": run_daemon,
+        "app": run_app,
+        "toggle": toggle,
+        "status": status,
+        "download": fetch,
+        "transcribe": transcribe_file,
+    }
     handlers[args.command](config, args)
 
 
 def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
+    """Background service for the command-line install."""
     _setup_logging()
+    daemon, server = _start_service(config)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        daemon.shutdown()
+        server.server_close()
 
+
+def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
+    """The packaged app: sets itself up, then runs like the daemon (plus a menu-bar icon)."""
+    _setup_logging()
+    from jargon import autosetup
+
+    autosetup.run(config.port)
+    if not cfg.IS_MACOS:
+        run_daemon(config, _args)
+        return
+
+    import threading
+
+    from jargon.menubar_macos import MenuBar
+
+    menubar = None
+    daemon, server = _start_service(config, on_state_change=lambda s: menubar and menubar.show(s))
+    menubar = MenuBar(on_toggle=daemon.toggle)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        menubar.run()  # macOS needs its event loop on the main thread
+    finally:
+        daemon.shutdown()
+        server.shutdown()
+        server.server_close()
+
+
+def _start_service(config: cfg.Config, on_state_change=None) -> tuple:
     from jargon.audio import Recorder
     from jargon.daemon import Daemon
     from jargon.feedback import Feedback
     from jargon.output import make_output
     from jargon.transcriber import Transcriber
 
+    extra = {"on_state_change": on_state_change} if on_state_change else {}
     daemon = Daemon(
         recorder=Recorder(config.input_device),
         transcriber=Transcriber(config.model_path, config.threads),
@@ -47,6 +95,7 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
         feedback=Feedback(config.sounds),
         max_record_seconds=config.max_record_seconds,
         idle_unload_seconds=config.idle_unload_minutes * 60,
+        **extra,
     )
 
     def handle(command: str) -> str:
@@ -59,8 +108,8 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
     try:
         server = ipc.Server(config.port, handle)
     except OSError:
-        log.error("Port %d is in use; is jargon already running?", config.port)
-        sys.exit(1)
+        log.info("Port %d is in use; Jargon is already running", config.port)
+        sys.exit(0)
 
     if not cfg.IS_LINUX:
         from jargon.hotkey import listen
@@ -69,13 +118,7 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
         log.info("Hotkey %s active", config.hotkey)
 
     log.info("Jargon ready on %s:%d (model: %s)", ipc.HOST, config.port, config.model)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        daemon.shutdown()
-        server.server_close()
+    return daemon, server
 
 
 def toggle(config: cfg.Config, _args: argparse.Namespace) -> None:
@@ -84,6 +127,16 @@ def toggle(config: cfg.Config, _args: argparse.Namespace) -> None:
 
 def status(config: cfg.Config, _args: argparse.Namespace) -> None:
     print(_send(config, "status"))
+
+
+def transcribe_file(config: cfg.Config, args: argparse.Namespace) -> None:
+    from jargon.audio import read_wav
+    from jargon.transcriber import ModelMissingError, Transcriber
+
+    try:
+        print(Transcriber(config.model_path, config.threads).transcribe(read_wav(args.file)))
+    except (OSError, ValueError, ModelMissingError) as e:
+        sys.exit(f"jargon: {e}")
 
 
 def fetch(config: cfg.Config, args: argparse.Namespace) -> None:

@@ -33,6 +33,12 @@ def models_dir() -> Path:
     return Path(override) if override else data_dir() / "models"
 
 
+def bundled_models_dir() -> Path | None:
+    """Models shipped inside a packaged app (PyInstaller sets sys._MEIPASS)."""
+    bundle = getattr(sys, "_MEIPASS", None)
+    return Path(bundle) / "models" if bundle else None
+
+
 @dataclass(frozen=True)
 class Config:
     model: str = "distil-small.en"
@@ -47,7 +53,13 @@ class Config:
 
     @property
     def model_path(self) -> Path:
-        return models_dir() / self.model
+        """The downloaded model if present, else the one bundled with the app."""
+        downloaded = models_dir() / self.model
+        bundle = bundled_models_dir()
+        bundled = bundle / self.model if bundle else None
+        if bundled and (bundled / "model.bin").exists() and not (downloaded / "model.bin").exists():
+            return bundled
+        return downloaded
 
 
 OUTPUT_MODES = ("clipboard", "type")
