@@ -1,0 +1,152 @@
+# Jargon
+
+Offline voice dictation for **Windows** and **Linux (GNOME on Wayland)**, powered by
+open-weight [Whisper](https://github.com/openai/whisper) models via
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper). Runs on the CPU; nothing
+you say ever leaves your machine.
+
+Press a shortcut, hear a beep, speak, press it again. The text is typed where your
+cursor is (Windows) or put on your clipboard (Linux).
+
+## How it works
+
+```
+shortcut ──► jargon toggle ──TCP 127.0.0.1──► jargon daemon
+                                                 │
+            mic ──► Recorder ──► trim silence ──► Transcriber ──► Output
+                                                 (faster-whisper)   (clipboard / typing)
+```
+
+- `jargon daemon` runs in the background, started at login. It loads the model while you
+  speak and unloads it after 10 idle minutes.
+- On **Linux**, a GNOME keyboard shortcut runs `jargon toggle`. On **Windows**, the daemon
+  listens for the hotkey itself.
+- The daemon never touches the network. Models are fetched only by `jargon download`.
+
+Measured on 4 CPU threads with the default model: ~10 s of speech is transcribed
+~1–2 s after you stop. RAM is ~450 MB while in use and ~120 MB when idle.
+
+**Requirements:** 4 CPU cores, 6 GB RAM, a microphone, Python 3.11+ (installed for you by
+[uv](https://docs.astral.sh/uv/)).
+
+## Install
+
+### Ubuntu
+
+```sh
+git clone <this repo> && cd jargon
+./packaging/install-ubuntu.sh
+```
+
+This installs PortAudio and wl-clipboard, installs Jargon with uv, downloads the model,
+enables a systemd user service and binds **Ctrl+Alt+J** in GNOME.
+
+### NixOS (Home Manager)
+
+```nix
+# flake.nix inputs
+jargon.url = "git+ssh://git@github.com/<you>/jargon";
+
+# home-manager configuration
+imports = [ inputs.jargon.homeManagerModules.default ];
+services.jargon.enable = true;
+services.jargon.settings = { output = "clipboard"; };
+```
+
+The model is pinned by hash in [`nix/models.nix`](nix/models.nix); no `jargon download`
+needed. Bind the shortcut yourself in *Settings → Keyboard → Custom Shortcuts* with the
+command `jargon toggle`.
+
+### Windows
+
+```powershell
+git clone <this repo>; cd jargon
+powershell -ExecutionPolicy Bypass -File packaging\install-windows.ps1
+```
+
+This installs Jargon with uv, downloads the model and adds a Startup-folder shortcut.
+The hotkey is **Ctrl+Alt+J**.
+
+## Typing directly on Linux (optional)
+
+GNOME doesn't let apps type into other windows, so Linux defaults to the clipboard
+(press Ctrl+V after the beep). To have text typed for you, set up
+[ydotool](https://github.com/ReimuNotMoe/ydotool), which works at the kernel level:
+
+- **NixOS:** `programs.ydotool.enable = true;` and add yourself to the `ydotool` group.
+- **Ubuntu:** `sudo apt install ydotool`, then run `ydotoold` with access to `/dev/uinput`.
+
+Then set `output = "type"`. ydotool assumes a US keyboard layout.
+
+## Configuration
+
+Optional. Create `~/.config/jargon/config.toml` (Linux) or
+`%APPDATA%\jargon\config.toml` (Windows). Every key is optional:
+
+```toml
+model = "distil-small.en"   # or "small.en" (more accurate), "base.en" (faster)
+threads = 4                 # CPU threads for transcription
+output = "clipboard"        # "clipboard" or "type" (Windows default: "type")
+idle_unload_minutes = 10    # free the model's RAM after this; 0 = keep it loaded
+max_record_seconds = 120    # recording stops itself after this
+port = 47811                # local port between `jargon toggle` and the daemon
+input_device = ""           # microphone name; empty = system default
+sounds = true               # start/stop/error beeps
+hotkey = "<ctrl>+<alt>+j"   # Windows only
+```
+
+After changing `model`, run `jargon download`, then restart the daemon
+(`systemctl --user restart jargon`, or sign out and in on Windows).
+
+## Sounds
+
+| Sound | Meaning |
+|---|---|
+| rising beep | recording started |
+| falling beep | recording stopped, transcribing |
+| low double tone | something went wrong (nothing heard, no model, no mic, daemon not running) |
+
+Details are in the log: `~/.local/share/jargon/jargon.log` or
+`%LOCALAPPDATA%\jargon\jargon.log`.
+
+## Troubleshooting
+
+- **Error tone on every press:** check `jargon status`. If the daemon isn't running, see
+  the log or `journalctl --user -u jargon`.
+- **Clipboard stays empty on Linux:** the service may not see your Wayland session. Run
+  `systemctl --user import-environment WAYLAND_DISPLAY` and restart the service.
+- **`PortAudio library not found`:** `sudo apt install libportaudio2`.
+
+## Development
+
+```sh
+uv sync                 # create .venv with all dependencies
+uv run pytest           # unit tests (no microphone or model needed)
+uv run ruff check .     # lint
+uv run ruff format .    # format
+uv run jargon daemon    # run from source
+```
+
+On NixOS, `nix develop` gives a shell with uv and PortAudio. `nix build` builds the package.
+
+### Code layout
+
+| Module | Responsibility |
+|---|---|
+| `cli.py` | Commands; wires the parts together |
+| `daemon.py` | State machine: idle → recording → transcribing |
+| `audio.py` | Microphone capture |
+| `trim.py` | Loudness-based silence trimming |
+| `transcriber.py` | Model loading, unloading, transcription, download |
+| `output.py` | Clipboard and typing |
+| `feedback.py` | Beeps |
+| `ipc.py` | Localhost protocol between `toggle` and the daemon |
+| `hotkey_windows.py` | Windows global hotkey |
+| `config.py` | Config file and paths |
+
+`daemon.py` depends only on small interfaces, so swapping the engine (e.g. whisper.cpp)
+or adding a tray icon means adding a class, not rewriting the flow.
+
+## License
+
+[GPL-3.0-or-later](LICENSE).

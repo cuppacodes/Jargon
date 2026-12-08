@@ -1,0 +1,11 @@
+[Unit]
+Description=Jargon voice dictation
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/jargon daemon
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target

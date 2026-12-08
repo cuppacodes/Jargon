@@ -1,0 +1,78 @@
+"""User configuration: an optional TOML file with flat keys."""
+
+from __future__ import annotations
+
+import os
+import sys
+import tomllib
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+
+IS_WINDOWS = sys.platform == "win32"
+
+
+def config_dir() -> Path:
+    if IS_WINDOWS:
+        return Path(os.environ["APPDATA"]) / "jargon"
+    base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base) / "jargon"
+
+
+def data_dir() -> Path:
+    if IS_WINDOWS:
+        return Path(os.environ["LOCALAPPDATA"]) / "jargon"
+    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+    return Path(base) / "jargon"
+
+
+def models_dir() -> Path:
+    """Where `jargon download` stores models. JARGON_MODELS_DIR overrides (used by Nix)."""
+    override = os.environ.get("JARGON_MODELS_DIR")
+    return Path(override) if override else data_dir() / "models"
+
+
+@dataclass(frozen=True)
+class Config:
+    model: str = "distil-small.en"
+    threads: int = 4
+    output: str = field(default_factory=lambda: "type" if IS_WINDOWS else "clipboard")
+    idle_unload_minutes: int = 10
+    max_record_seconds: int = 120
+    port: int = 47811
+    input_device: str = ""
+    sounds: bool = True
+    hotkey: str = "<ctrl>+<alt>+j"  # Windows only; on Linux bind `jargon toggle` in GNOME.
+
+    @property
+    def model_path(self) -> Path:
+        return models_dir() / self.model
+
+
+OUTPUT_MODES = ("clipboard", "type")
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def load(path: Path | None = None) -> Config:
+    """Load the config file if it exists; every key is optional."""
+    path = path or config_dir() / "config.toml"
+    if not path.exists():
+        return Config()
+
+    with path.open("rb") as f:
+        raw = tomllib.load(f)
+
+    defaults = Config()
+    known = {f.name: type(getattr(defaults, f.name)) for f in fields(Config)}
+    for key, value in raw.items():
+        if key not in known:
+            raise ConfigError(f"{path}: unknown setting '{key}'")
+        if type(value) is not known[key]:
+            raise ConfigError(f"{path}: '{key}' must be {known[key].__name__}")
+
+    config = Config(**raw)
+    if config.output not in OUTPUT_MODES:
+        raise ConfigError(f"{path}: 'output' must be one of {', '.join(OUTPUT_MODES)}")
+    return config

@@ -1,0 +1,160 @@
+import numpy as np
+import pytest
+
+from jargon.daemon import Daemon, State
+from jargon.trim import SAMPLE_RATE
+
+SPEECH = (0.5 * np.sin(np.arange(SAMPLE_RATE) / 5)).astype(np.float32)
+SILENCE = np.zeros(SAMPLE_RATE, dtype=np.float32)
+
+
+class FakeRecorder:
+    def __init__(self, audio=SPEECH, fail=False):
+        self.audio, self.fail, self.recording = audio, fail, False
+
+    def start(self):
+        if self.fail:
+            raise OSError("no microphone")
+        self.recording = True
+
+    def stop(self):
+        self.recording = False
+        return self.audio
+
+
+class FakeTranscriber:
+    def __init__(self, text="hello world", missing=False):
+        self.text, self.missing, self.loaded = text, missing, False
+
+    def check(self):
+        if self.missing:
+            raise RuntimeError("model missing")
+
+    def load(self):
+        self.loaded = True
+
+    def unload(self):
+        self.loaded = False
+
+    def transcribe(self, audio):
+        return self.text
+
+
+class FakeFeedback:
+    def __init__(self):
+        self.events = []
+
+    def start(self):
+        self.events.append("start")
+
+    def stop(self):
+        self.events.append("stop")
+
+    def error(self):
+        self.events.append("error")
+
+
+class Harness:
+    """A daemon whose background work is queued, so tests control when it runs."""
+
+    def __init__(self, recorder=None, transcriber=None):
+        self.recorder = recorder or FakeRecorder()
+        self.transcriber = transcriber or FakeTranscriber()
+        self.feedback = FakeFeedback()
+        self.typed = []
+        self.pending = []
+        self.daemon = Daemon(
+            self.recorder,
+            self.transcriber,
+            self.typed.append,
+            self.feedback,
+            max_record_seconds=3600,
+            idle_unload_seconds=0,
+            run_in_background=self.pending.append,
+        )
+
+    def run_background(self):
+        while self.pending:
+            self.pending.pop(0)()
+
+
+@pytest.fixture
+def h():
+    harness = Harness()
+    yield harness
+    harness.daemon.shutdown()
+
+
+def test_full_dictation_cycle(h):
+    h.daemon.toggle()
+    assert h.daemon.state is State.RECORDING
+    assert h.recorder.recording
+
+    h.daemon.toggle()
+    assert h.daemon.state is State.TRANSCRIBING
+    h.run_background()
+
+    assert h.daemon.state is State.IDLE
+    assert h.typed == ["hello world"]
+    assert h.feedback.events == ["start", "stop"]
+
+
+def test_model_preloads_while_recording(h):
+    h.daemon.toggle()
+    h.run_background()
+    assert h.transcriber.loaded
+
+
+def test_toggle_ignored_while_transcribing(h):
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.daemon.toggle()  # ignored
+    assert h.daemon.state is State.TRANSCRIBING
+    assert not h.recorder.recording
+
+
+def test_silence_produces_no_output_and_error_tone():
+    h = Harness(recorder=FakeRecorder(audio=SILENCE))
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == []
+    assert h.feedback.events[-1] == "error"
+    assert h.daemon.state is State.IDLE
+
+
+def test_missing_model_refuses_to_record():
+    h = Harness(transcriber=FakeTranscriber(missing=True))
+    h.daemon.toggle()
+    assert h.daemon.state is State.IDLE
+    assert h.feedback.events == ["error"]
+
+
+def test_microphone_failure_keeps_daemon_alive():
+    h = Harness(recorder=FakeRecorder(fail=True))
+    h.daemon.toggle()
+    assert h.daemon.state is State.IDLE
+    assert h.feedback.events == ["error"]
+
+
+def test_empty_transcript_outputs_nothing():
+    h = Harness(transcriber=FakeTranscriber(text=""))
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == []
+
+
+def test_auto_stop_after_max_length(h):
+    h.daemon.toggle()
+    h.daemon._auto_stop(recording_id=1)
+    assert h.daemon.state is State.TRANSCRIBING
+
+
+def test_stale_auto_stop_does_not_end_a_new_recording(h):
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    h.daemon.toggle()  # second recording
+    h.daemon._auto_stop(recording_id=1)  # timer left over from the first
+    assert h.daemon.state is State.RECORDING
