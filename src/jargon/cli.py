@@ -1,5 +1,5 @@
-"""Command-line entry point: `jargon daemon | app | toggle | again | status | transcribe |
-download`."""
+"""Command-line entry point: `jargon daemon | app | toggle | again | note | status |
+transcribe | download`."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("app", help="run as the packaged app (first-launch setup, menu bar)")
     commands.add_parser("toggle", help="start or stop dictation")
     commands.add_parser("again", help="deliver the latest dictation again (needs history on)")
+    commands.add_parser("note", help="start or stop dictating to a new note")
     commands.add_parser("status", help="show whether the daemon is idle, recording or busy")
     transcribe = commands.add_parser("transcribe", help="transcribe a WAV file (to check a setup)")
     transcribe.add_argument("file", help="path to a .wav file")
@@ -37,6 +38,7 @@ def main(argv: list[str] | None = None) -> None:
         "app": run_app,
         "toggle": toggle,
         "again": again,
+        "note": note,
         "status": status,
         "download": fetch,
         "transcribe": transcribe_file,
@@ -161,6 +163,7 @@ class _Service:
         self.on_history: Callable[[list], None] = lambda entries: None
         self._stop_hotkey: Callable[[], None] = lambda: None
         self.hotkey, self.history_hotkey = config.hotkey, config.history_hotkey
+        self.note_hotkey, self.notes_folder = config.note_hotkey, config.notes_folder
         self.history = History(config.history)
         self.feedback = Feedback(config.sounds)
         self.output = self._output(config)
@@ -175,6 +178,7 @@ class _Service:
             on_state_change=lambda state: self.on_state_change(state),
             on_dictation=self._remember,
             text_steps=pipeline.build,
+            save_note=self._save_note,
         )
         try:
             self.server = ipc.Server(config.port, self._handle)
@@ -190,6 +194,21 @@ class _Service:
         if config.history != self.history.on:
             self.history.turn(config.history)
             self.on_history(self.history.entries())
+
+    def note(self) -> None:
+        """Start or stop dictating to a new note."""
+        from jargon.daemon import NOTE
+
+        self.daemon.toggle(NOTE)
+
+    def _save_note(self, text: str) -> str:
+        from jargon import editing, notes
+
+        path = notes.save(text, notes.folder(self.notes_folder))
+        log.info("Saved a note: %s", path.name)
+        editing.show(path)
+        self.on_output("note")
+        return "note"
 
     def again(self) -> None:
         """Deliver the latest dictation again, as the next one would be (or the error sound)."""
@@ -220,6 +239,12 @@ class _Service:
 
         if item == ui.EDIT_VOCABULARY:
             editing.edit(pipeline.vocabulary_file(), vocabulary.EXAMPLE)
+        elif item == ui.OPEN_NOTES:
+            from jargon import notes
+
+            where = notes.folder(self.notes_folder)
+            where.mkdir(parents=True, exist_ok=True)
+            editing.show(where)
 
     def _remember(self, text: str) -> None:
         if self.history.on:
@@ -244,8 +269,8 @@ class _Service:
         from jargon.hotkey import listen
 
         hotkeys = {self.hotkey: self.daemon.toggle}
-        if self.history_hotkey != self.hotkey:
-            hotkeys[self.history_hotkey] = self.again
+        for hotkey, action in ((self.history_hotkey, self.again), (self.note_hotkey, self.note)):
+            hotkeys.setdefault(hotkey, action)  # the dictate hotkey wins a clash
         self._stop_hotkey()
         self._stop_hotkey = listen(hotkeys, types)
         log.info("Hotkeys active: %s", ", ".join(hotkeys))
@@ -260,6 +285,8 @@ class _Service:
             self.daemon.toggle()
         elif command == "again":
             self.again()
+        elif command == "note":
+            self.note()
         elif command != "status":
             return f"error: unknown command '{command}'"
         return self.daemon.state.value
@@ -267,6 +294,10 @@ class _Service:
 
 def toggle(config: cfg.Config, _args: argparse.Namespace) -> None:
     _send(config, "toggle")
+
+
+def note(config: cfg.Config, _args: argparse.Namespace) -> None:
+    _send(config, "note")
 
 
 def again(config: cfg.Config, _args: argparse.Namespace) -> None:

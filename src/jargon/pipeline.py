@@ -19,7 +19,7 @@ def vocabulary_file() -> Path:
     return cfg.config_dir() / "vocabulary.txt"
 
 
-def build() -> Step:
+def build(job: object = None) -> Step:
     """The steps for the next recording, read fresh from the user's files."""
     steps: list[Step] = [vocabulary.load(vocabulary_file()).apply]
 

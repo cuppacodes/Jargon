@@ -83,3 +83,46 @@ def test_vocabulary_is_read_for_each_recording(monkeypatch, tmp_path):
     assert pipeline.build()("deploy on kubernetis") == "deploy on kubernetis"
     (tmp_path / "vocabulary.txt").write_text("Kubernetes\n")
     assert pipeline.build()("deploy on kubernetis") == "deploy on Kubernetes"
+
+
+def test_note_dictation_saves_opens_and_reports(service, monkeypatch, tmp_path):
+    from jargon import editing
+
+    shown, results = [], []
+    monkeypatch.setattr(editing, "show", shown.append)
+    service.on_output = results.append
+    service.notes_folder = str(tmp_path / "notes")
+    assert service._save_note("Remember the milk.") == "note"
+    [path] = (tmp_path / "notes").iterdir()
+    assert path.suffix == ".md" and path.read_text() == "Remember the milk.\n"
+    assert shown == [path] and results == ["note"]
+
+
+def test_note_command_starts_a_note(service, monkeypatch):
+    from jargon.daemon import NOTE
+
+    jobs = []
+    monkeypatch.setattr(service.daemon, "toggle", jobs.append)
+    service._handle("note")
+    assert jobs == [NOTE]
+
+
+def test_open_notes_folder_makes_it(service, monkeypatch, tmp_path):
+    from jargon import editing, ui
+
+    shown = []
+    monkeypatch.setattr(editing, "show", shown.append)
+    service.notes_folder = str(tmp_path / "notes")
+    service.open_file(ui.OPEN_NOTES)
+    assert shown == [tmp_path / "notes"] and (tmp_path / "notes").is_dir()
+
+
+def test_hotkeys_include_history_and_notes(service, monkeypatch):
+    from jargon import hotkey
+
+    heard = []
+    monkeypatch.setattr(cli.cfg, "IS_LINUX", False)
+    monkeypatch.setattr(hotkey, "listen", lambda keys, types: heard.append(keys) or (lambda: None))
+    service.listen_for_hotkeys(False)
+    assert list(heard[0]) == ["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+n"]
+    assert heard[0]["<ctrl>+<alt>+n"] == service.note

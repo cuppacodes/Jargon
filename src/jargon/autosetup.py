@@ -27,6 +27,7 @@ GNOME_BINDING = "<Control><Alt>j"
 GNOME_SHORTCUTS = [
     ("jargon", "Jargon dictation", "toggle", GNOME_BINDING),
     ("jargon-again", "Jargon: the latest dictation again", "again", "<Control><Alt>h"),
+    ("jargon-note", "Jargon: dictate to a new note", "note", "<Control><Alt>n"),
 ]
 
 

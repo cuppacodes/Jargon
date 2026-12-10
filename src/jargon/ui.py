@@ -16,7 +16,11 @@ COLOURS = {State.IDLE: "#e8e8e8", State.RECORDING: "#e5383b", State.TRANSCRIBING
 APP_BACKGROUND = "#1f2937"  # the app icon: a white microphone on this (as packaging/app/jargon.svg)
 
 PASTE = "Cmd+V" if IS_MACOS else "Ctrl+V"
-RESULTS = {"copied": f"Copied — press {PASTE} to paste", "typed": "Typed"}
+RESULTS = {
+    "copied": f"Copied — press {PASTE} to paste",
+    "typed": "Typed",
+    "note": "Saved to a new note",
+}
 CHANGE_SHORTCUT = "Change shortcut…"
 QUIT = "Quit Jargon"
 ASK_TITLE = "Change shortcut"
@@ -26,8 +30,9 @@ REJECTED = "That shortcut didn't work"
 RUNNING = "Jargon is running"
 RECENT = "Recent"
 EDIT_VOCABULARY = "Edit vocabulary…"
+OPEN_NOTES = "Open notes folder"
 # Items that open the user's own files, in menu order; each menu calls on_open(item).
-FILE_ITEMS = [EDIT_VOCABULARY]
+FILE_ITEMS = [EDIT_VOCABULARY, OPEN_NOTES]
 RECENT_LENGTH = 40  # characters of each dictation shown in the Recent menu
 
 

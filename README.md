@@ -87,6 +87,11 @@ transcribing, and its menu has the same items and wording on every system. On
 Windows, if no text appears, check
 **Settings → Privacy & security → Microphone → Let desktop apps access your microphone**.
 
+**Dictate to a new note:** press **Ctrl+Alt+N** (**Ctrl+Option+N** on macOS), speak, press
+it again. The text is saved as a new Markdown file, named after the date and time, in
+`Documents/Jargon Notes`, and opened in your editor. **Open notes folder** in the menu shows
+them. Linux uses a GNOME shortcut for `jargon note`.
+
 **Your own words:** choose **Edit vocabulary…** in the menu. It opens `vocabulary.txt` (in
 the same folder as the config file) with examples. Put one word or name per line, and Jargon
 fixes near misses after transcribing (`Kubernetis` → `Kubernetes`); or write exactly what it
@@ -145,7 +150,8 @@ services.jargon.settings = { output = "clipboard"; };
 
 The model is pinned by hash in [`nix/models.nix`](nix/models.nix); no `jargon download`
 needed. Bind the shortcut yourself in *Settings → Keyboard → Custom Shortcuts* with the
-command `jargon toggle` (and `jargon again` for the latest dictation again).
+command `jargon toggle` (and `jargon again` for the latest dictation again, `jargon note`
+for a new note).
 
 ### Windows
 
@@ -205,6 +211,8 @@ sounds = true               # start/stop/error beeps
 hotkey = "<ctrl>+<alt>+j"   # Windows/macOS (<alt> is Option); Linux uses a GNOME shortcut
 history = false             # keep the last 10 dictations in memory, under Recent
 history_hotkey = "<ctrl>+<alt>+h"  # the latest dictation again; Linux: `jargon again`
+note_hotkey = "<ctrl>+<alt>+n"     # dictate to a new note; Linux: `jargon note`
+notes_folder = ""                  # empty: Documents/Jargon Notes
 ```
 
 After changing settings, restart the daemon
@@ -270,6 +278,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `pipeline.py` | What happens to the text before it is delivered |
 | `vocabulary.py` | Your own words, fixed after transcription |
 | `editing.py` | Opens your files (vocabulary, styles, notes) in your editor |
+| `notes.py` | Dictating to a new note |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
 | `tray_windows.py` | Windows system-tray icon |

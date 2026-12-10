@@ -56,6 +56,8 @@ class Config:
     hotkey: str = "<ctrl>+<alt>+j"  # Windows/macOS; on Linux bind `jargon toggle` in GNOME.
     history: bool = False  # keep the last 10 dictations in memory, for the Recent menu
     history_hotkey: str = "<ctrl>+<alt>+h"  # delivers the latest dictation again
+    note_hotkey: str = "<ctrl>+<alt>+n"  # dictates to a new note
+    notes_folder: str = ""  # empty: Documents/Jargon Notes
 
     @property
     def types(self) -> bool:

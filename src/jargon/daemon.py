@@ -8,6 +8,7 @@ import queue
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
@@ -40,6 +41,21 @@ class Feedback(Protocol):
     def error(self) -> None: ...
 
 
+@dataclass(frozen=True)
+class Job:
+    """What a recording is for, fixed when it starts.
+
+    destination: "normal" (clipboard or typing, as set in the menu) or "note" (a new note file).
+    style: the name of the style in styles.toml.
+    """
+
+    destination: str = "normal"
+    style: str = "default"
+
+
+NORMAL, NOTE = Job(), Job(destination="note")
+
+
 class State(enum.Enum):
     IDLE = "idle"
     RECORDING = "recording"
@@ -63,12 +79,14 @@ class Daemon:
         on_state_change: Callable[[State], None] = lambda state: None,
         phrase_mode: bool = False,
         on_dictation: Callable[[str], None] = lambda text: None,
-        text_steps: Callable[[], Callable[[str], str]] = lambda: lambda text: text,
+        text_steps: Callable[[Job], Callable[[str], str]] = lambda job: lambda text: text,
+        save_note: Output | None = None,
     ) -> None:
         """phrase_mode: transcribe and output each phrase when the speaker pauses.
 
         on_dictation: called with the whole text of each dictation, once it is delivered.
         text_steps: makes, when a recording starts, what to do to its text (e.g. vocabulary).
+        save_note: delivers a note dictation (to a new file); without it, notes go to output.
         """
         self._recorder = recorder
         self._transcriber = transcriber
@@ -81,6 +99,7 @@ class Daemon:
         self._phrase_mode = phrase_mode
         self._on_dictation = on_dictation
         self._text_steps = text_steps
+        self._save_note = save_note
 
         self._lock = threading.Lock()
         self._state = State.IDLE
@@ -97,10 +116,11 @@ class Daemon:
     def state(self) -> State:
         return self._state
 
-    def toggle(self) -> None:
+    def toggle(self, job: Job = NORMAL) -> None:
+        """Start a recording for `job`, or stop the current one (whose job still applies)."""
         with self._lock:
             if self._state is State.IDLE:
-                self._start_recording()
+                self._start_recording(job)
             elif self._state is State.RECORDING:
                 self._stop_recording()
             else:
@@ -118,7 +138,7 @@ class Daemon:
 
     # The methods below are called with self._lock held.
 
-    def _start_recording(self) -> None:
+    def _start_recording(self, job: Job) -> None:
         try:
             self._transcriber.check()
             self._recorder.start()
@@ -137,12 +157,15 @@ class Daemon:
         self._unsplit = np.zeros(0, dtype=np.float32)
         self._segments = queue.Queue()
         try:
-            steps = self._text_steps()
+            steps = self._text_steps(job)
         except Exception:
             log.exception("Could not read the vocabulary or styles; using plain text")
             steps = lambda text: text  # noqa: E731
-        self._recording_output = (self._output, self._phrase_mode, steps)
-        if self._phrase_mode:
+        if job.destination == "note" and self._save_note:
+            self._recording_output = (self._save_note, False, steps)  # a note is written once
+        else:
+            self._recording_output = (self._output, self._phrase_mode, steps)
+        if self._recording_output[1]:
             self._background(lambda rid=self._recording_id: self._watch_for_pauses(rid))
         self._max_timer = self._timer(self._max_record_seconds, self._auto_stop, self._recording_id)
 

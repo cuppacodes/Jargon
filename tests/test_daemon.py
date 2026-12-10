@@ -322,7 +322,7 @@ def test_phrases_are_reported_as_one_dictation():
 def test_text_steps_are_made_fresh_for_each_recording():
     made = []
 
-    def steps():
+    def steps(job):
         made.append(len(made))
         n = len(made)
         return lambda text: f"{text} ({n})"
@@ -336,7 +336,7 @@ def test_text_steps_are_made_fresh_for_each_recording():
 
 
 def test_text_steps_apply_to_each_phrase():
-    h = phrase_harness(text_steps=lambda: str.upper)
+    h = phrase_harness(text_steps=lambda job: str.upper)
     h.daemon.toggle()
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()
@@ -346,7 +346,7 @@ def test_text_steps_apply_to_each_phrase():
 
 
 def test_a_broken_vocabulary_file_gives_plain_text():
-    def broken():
+    def broken(job):
         raise ValueError("bad file")
 
     h = Harness(text_steps=broken)
@@ -354,3 +354,27 @@ def test_a_broken_vocabulary_file_gives_plain_text():
     h.daemon.toggle()
     h.run_background()
     assert h.typed == ["hello world"]
+
+
+def test_a_note_dictation_goes_to_a_new_note_once():
+    from jargon.daemon import NOTE
+
+    notes = []
+    h = phrase_harness(save_note=lambda text: notes.append(text) or "note")
+    h.daemon.toggle(NOTE)
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()  # any toggle stops it; the job from the start applies
+    h.run_background()
+    assert notes == ["first phrase second phrase"] and h.typed == []
+    assert h.feedback.events[-1] == "done"
+
+
+def test_text_steps_know_the_job():
+    from jargon.daemon import NOTE
+
+    jobs = []
+    h = Harness(text_steps=lambda job: jobs.append(job) or (lambda text: text), save_note=print)
+    h.daemon.toggle(NOTE)
+    h.daemon.toggle()
+    assert jobs == [NOTE]
