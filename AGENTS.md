@@ -14,17 +14,22 @@ v2, int8 ONNX via onnx-asr, running on the CPU. Python 3.13 managed by uv, GPL-3
 
 | Platform | Click-to-run app | Status |
 |---|---|---|
-| macOS | `packaging/build-macos.sh` → `dist/Jargon.dmg` (menu-bar app) | **Working** on macOS 27.3, including Parakeet. The build with the three menu settings is checked (menu, login item, transcription) but not yet used day to day. |
+| macOS | `packaging/build-macos.sh` → `dist/Jargon.dmg` (menu-bar app) | **Working** on macOS 27.3, including Parakeet. A shortcut that toggled repeatedly and a crash while typing are fixed in code (see below) but not yet confirmed in daily use. |
 | Linux | `packaging/build-linux.sh` → `dist/Jargon-<arch>.AppImage` (top-bar icon) | **Working** on ARM (aarch64) in an Ubuntu 26.04 VM. Checked there: icon, pop-ups, dictation to the clipboard through a virtual microphone, and the three menu settings (clicked over D-Bus). The Intel/AMD (x86_64) AppImage has **not been built**. |
 | Windows | `packaging/build-windows.ps1` → `dist/Jargon-Setup.exe` (tray app, Inno Setup) | **Written but never run on Windows.** Expect a fix or two on first build. |
+| Android | `packaging/build-android.sh` → `dist/Jargon.apk` | **Early test app** (`android/`, Kotlin): record, transcribe, copy, and show speed and memory. Works in the emulator; not tried on a phone. No keyboard yet. |
 | NixOS | `nix build`, Home Manager module `services.jargon` | Package builds and transcribes; the Home Manager module is untested on a real system. Not rebuilt since `dbus-fast` and `pillow` were added for the Linux icon. |
 
-Tests: `uv run pytest` (91 on Linux; 84 on macOS, where the Linux icon tests are skipped), `uv run ruff check .`, `uv run ruff format .`.
+Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tests), `uv run ruff check .`, `uv run ruff format .`.
 
 ## Settled decisions
 
 - **Parakeet only.** Whisper was removed on purpose (Parakeet: 2.4% word errors versus
   6.4%, about 2.5× faster).
+- **Android, not iOS.** iOS keyboards can't use the microphone and sharing needs a paid
+  account. On Android, keep memory low to support more phones: it uses Parakeet TDT 110M
+  (4.5% word errors and about 700 MB peak, versus 3.0% and 1,780 MB for 0.6B on the same 73
+  LibriSpeech clips on a Mac).
 - **Toggle mode.** Hotkey press to start and press to stop. Sounds for feedback, plus an
   icon with a menu on all three systems.
 - **Typing is opt-in.** Every system starts with the clipboard; "Type for me" in the
@@ -48,8 +53,13 @@ Tests: `uv run pytest` (91 on Linux; 84 on macOS, where the Linux icon tests are
 - **macOS 27.3 permissions.**
   - The Accessibility list only accepts Apple-designated assistive apps.
   - Typing permission now lives under **System & App Protection Override**.
-  - Input Monitoring must be added by hand with **+**.
-  - Unsigned rebuilds may need both permissions removed and re-added.
+  - Unsigned rebuilds may need the permission removed and re-added.
+- **macOS hotkeys.** Don't watch the keyboard with pynput: if Ctrl is released before J, Option
+  turns the J release into "∆", J looks stuck and Ctrl+Option alone toggles. `hotkey_macos.py`
+  uses the system hotkey service, which also needs no permission. Windows still uses pynput.
+- **macOS keyboard layout.** Reading it off the main thread crashes the app now and then
+  (`dispatch_assert_queue_fail`). pynput's `Controller()` reads it, so `make_output` creates it
+  early, on the main thread.
 - **Python version.** onnxruntime has no wheels for Python 3.15; `.python-version` pins
   3.13.
 - **NixOS onnxruntime.** The nixpkgs build enables OpenVINO, which crashes on this model,
@@ -67,6 +77,10 @@ Tests: `uv run pytest` (91 on Linux; 84 on macOS, where the Linux icon tests are
 - **Linux icon.** It speaks StatusNotifierItem over D-Bus. Ubuntu shows it as is; plain GNOME
   needs the AppIndicator extension.
 
+- **Android memory.** The model's memory grows with the length of its input, so `split()` cuts
+  recordings into pieces of at most 20 s. The model is stored uncompressed in the APK: it loads
+  in about 1.5 s instead of 5 s.
+
 ## Open items and ideas
 
 1. **Windows first run.** Build with `build-windows.ps1`, install, and test the tray,
@@ -77,5 +91,7 @@ Tests: `uv run pytest` (91 on Linux; 84 on macOS, where the Linux icon tests are
    pressing Ctrl+Alt+J, a real microphone, and typing with ydotool.
 3. **NixOS.** Run `nix build` again and try the Home Manager module on a real system.
 4. **Windows shortcut.** Windows has no "Change shortcut…" menu item yet (macOS has one).
-5. **Phrase pause length.** It's 0.7 s (`PHRASE_PAUSE_SECONDS` in `trim.py`). It
+5. **Android.** Measure speed and memory on a real phone, then add a keyboard with a mic button
+   that types into any app. Release builds are signed with the local debug key for now.
+6. **Phrase pause length.** It's 0.7 s (`PHRASE_PAUSE_SECONDS` in `trim.py`). It
    could be longer or configurable.

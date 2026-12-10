@@ -51,7 +51,7 @@ download step, no terminal.
 
 | | File | First launch |
 |---|---|---|
-| **macOS** | `Jargon.dmg` | Drag Jargon to Applications and open it. It's unsigned, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. Jargon then explains the permissions it needs (see below). A 🎙 appears in the menu bar. |
+| **macOS** | `Jargon.dmg` | Drag Jargon to Applications and open it. It's unsigned, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. A 🎙 appears in the menu bar. |
 | **Windows** | `Jargon-Setup.exe` | Double-click it. It's unsigned, so Windows SmartScreen may warn you: click **More info → Run anyway**. It installs for your user only (no admin prompt), adds Jargon to the Start menu and to startup, and starts it. A microphone icon appears in the system tray (click **^** next to the clock if it's hidden). Uninstall from **Settings → Apps**. |
 | **Linux** | `Jargon-x86_64.AppImage` | Make it executable (right-click → Properties → *Executable as Program*) and double-click. It adds itself to login items and binds **Ctrl+Alt+J** in GNOME. A pop-up says Jargon is running, and a microphone icon appears in the top bar (plain GNOME, e.g. on NixOS, needs the *AppIndicator* extension for the icon). |
 
@@ -71,18 +71,15 @@ from the next dictation.
 | **Type as I pause** | off | Types each phrase when you pause; [may be less accurate](#phrase-by-phrase-optional). Greyed out unless **Type for me** is on. |
 | **Start at login** | on | Opens Jargon when you log in to your computer. |
 
-**macOS permissions.** In **System Settings → Privacy & Security**, add Jargon by hand
-(click **+**, choose Jargon from Applications, turn it on), then quit Jargon from its
-menu and open it again:
+**macOS permissions.** macOS asks for the **microphone** the first time you dictate. The
+shortcut needs no permission. **Type for me** needs one more, which you add by hand: in
+**System Settings → Privacy & Security → System & App Protection Override** (macOS 27.3 and
+later; **Accessibility** on older versions), click **+**, choose Jargon from Applications and
+turn it on. Then quit Jargon from its menu and open it again. Until then, text goes to the
+clipboard and the menu says *Copied — press ⌘V to paste*.
 
-- **Input Monitoring:** needed for the shortcut.
-- **System & App Protection Override** (macOS 27.3 and later; **Accessibility** on
-  older versions): only needed for **Type for me**. Without it, text goes to the clipboard and
-  the menu says *Copied — press ⌘V to paste*. Since 27.3 the Accessibility list only
-  accepts assistive apps approved by Apple, so Jargon can't be added there.
-
-The menu's **Permissions…** item checks them and opens the right pages. Unsigned apps
-may need these granted again after you rebuild or update Jargon.
+The menu's **Permissions…** item checks this and opens System Settings. Unsigned apps may
+need it granted again after you rebuild or update Jargon.
 
 On Windows and Linux, the icon turns red while recording and amber while transcribing. On
 Windows, if no text appears, check
@@ -100,6 +97,7 @@ Each app is built on its own OS (the builds can't cross-compile):
 ```sh
 ./packaging/build-macos.sh    # on a Mac   → dist/Jargon.dmg
 ./packaging/build-linux.sh    # on Ubuntu  → dist/Jargon-x86_64.AppImage
+./packaging/build-android.sh  # on a Mac   → dist/Jargon.apk (early test app)
 ```
 
 ```powershell
@@ -161,12 +159,11 @@ git clone <this repo> && cd jargon
 This installs Jargon with uv, downloads the model and adds a login agent. The hotkey is
 **Ctrl+Option+J**.
 
-**macOS permissions:** on startup Jargon asks macOS for **Input Monitoring** (and
-**Accessibility** if `output = "type"`), and macOS asks for **Microphone** access on the first recording. Each shows a
-pop-up: click *Open System Settings* and turn on the switch next to the entry (named
-`python3`, `jargon` or `Terminal`). Then restart Jargon:
-`launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`. Until then the hotkey does
-nothing, or every recording is silent (error tone).
+**macOS permissions:** macOS asks for **Microphone** access on the first recording, and at
+startup for **Accessibility** if `output = "type"`. Click *Open System Settings* and turn on
+the switch next to the entry (named `python3`, `jargon` or `Terminal`). Then restart Jargon:
+`launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`. Without the microphone, every
+recording is silent (error tone).
 
 If no pop-up appears, run Jargon from Terminal instead
 (`launchctl bootout gui/$(id -u)/com.jargon.daemon`, then `~/.local/bin/jargon daemon`)
@@ -224,8 +221,10 @@ Details are in the log: `~/.local/share/jargon/jargon.log` (Linux, macOS) or
 - **Clipboard stays empty on Linux:** the service may not see your Wayland session. Run
   `systemctl --user import-environment WAYLAND_DISPLAY` and restart the service.
 - **`PortAudio library not found`:** `sudo apt install libportaudio2`.
-- **macOS: hotkey does nothing / always the error tone:** a permission is missing; see the
-  macOS install section above.
+- **macOS: always the error tone:** the microphone permission is missing; see the macOS
+  install section above.
+- **macOS: hotkey does nothing:** another app may use the same shortcut. Pick another with
+  **Change shortcut…** in the menu.
 
 ## Development
 
@@ -253,7 +252,8 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `output.py` | Clipboard and typing |
 | `feedback.py` | Beeps |
 | `ipc.py` | Localhost protocol between `toggle` and the daemon |
-| `hotkey.py` | Global hotkey (Windows, macOS) |
+| `hotkey.py` | Global hotkey (Windows, macOS) and the typing permission |
+| `hotkey_macos.py` | macOS's own hotkey service |
 | `config.py` | Config file and paths |
 | `settings.py` | The on/off settings every menu shows |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
