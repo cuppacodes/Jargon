@@ -53,3 +53,31 @@ def test_no_phrase_end_while_still_speaking_or_short_pause():
 
 def test_no_phrase_end_in_pure_silence():
     assert find_phrase_end(silence(3)) is None
+
+
+def hiss(seconds: float, level: float) -> np.ndarray:
+    rng = np.random.default_rng(0)
+    return rng.normal(0, level, int(SAMPLE_RATE * seconds)).astype(np.float32)
+
+
+def test_hears_a_quiet_microphone():
+    # Speech peaking around 0.005 RMS over faint hiss, as from a mic with low gain.
+    audio = hiss(4, 0.0003) + np.concatenate([silence(1), tone(1.5, 0.007), silence(1.5)])
+    trimmed = trim_silence(audio)
+    assert trimmed is not None
+    assert 1.5 <= len(trimmed) / SAMPLE_RATE <= 1.95
+
+
+def test_background_noise_alone_is_not_speech():
+    assert trim_silence(hiss(3, 0.003)) is None
+    assert trim_silence(hiss(3, 0.0015)) is None
+
+
+def test_a_loud_microphone_is_held_to_the_usual_bar():
+    # Steady room noise just under the usual threshold isn't speech.
+    assert trim_silence(hiss(3, 0.008)) is None
+
+
+def test_quiet_phrases_are_found():
+    audio = hiss(2.5, 0.0003) + np.concatenate([tone(1, 0.007), silence(1.5)])
+    assert find_phrase_end(audio) is not None
