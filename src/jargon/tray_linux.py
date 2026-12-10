@@ -52,13 +52,18 @@ class Tray:
         settings: Settings,
         on_copy: Callable[[str], None] = lambda text: None,
         on_open: Callable[[str], None] = lambda item: None,
+        label_for: Callable[[str], tuple[str, bool]] = lambda item: (item, True),
     ) -> None:
         """hotkey: reads the current one, e.g. '<ctrl>+<alt>+j' (GNOME may change it any time).
 
         on_copy: copies a dictation chosen from the Recent menu to the clipboard.
         on_open: opens the file behind one of ui.FILE_ITEMS.
+        label_for: a download item's current label, and whether it can be chosen.
         """
         self._on_open = on_open
+        self._label_for = lambda item: (
+            label_for(item) if item in ui.DOWNLOAD_ITEMS else (item, True)
+        )
         self._on_copy = on_copy
         self._recent: list = []
         self._revision = 1
@@ -82,6 +87,14 @@ class Tray:
 
     def show_result(self, how: str) -> None:
         self._loop.call_soon_threadsafe(self._set_result, ui.result(how))
+
+    def refresh(self) -> None:
+        self._loop.call_soon_threadsafe(self._refresh_menu)
+
+    def inform(self, title: str, text: str) -> None:
+        from jargon.notify_linux import inform
+
+        inform(title, text)
 
     def show_history(self, entries: list) -> None:
         """entries: (time, text) pairs, newest first."""
@@ -181,7 +194,7 @@ class Tray:
             LINE_1: line,
             **{i: checkbox(key) for i, key in SETTINGS.items()},
             LINE_2: line,
-            **{i: entry(label) for i, label in FILES.items()},
+            **{i: entry(*self._label_for(label)) for i, label in FILES.items()},
             CHANGE_SHORTCUT: entry(ui.CHANGE_SHORTCUT),
             LINE_3: line,
             QUIT: entry(ui.QUIT),

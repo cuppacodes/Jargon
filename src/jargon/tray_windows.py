@@ -22,12 +22,17 @@ class Tray:
         settings: Settings,
         on_copy: Callable[[str], None] = lambda text: None,
         on_open: Callable[[str], None] = lambda item: None,
+        label_for: Callable[[str], tuple[str, bool]] = lambda item: (item, True),
     ) -> None:
         """on_copy: copies a dictation chosen from the Recent menu to the clipboard.
 
         on_open: opens the file behind one of ui.FILE_ITEMS.
+        label_for: a download item's current label, and whether it can be chosen.
         """
         self._on_open = on_open
+        self._label_for = lambda item: (
+            label_for(item) if item in ui.DOWNLOAD_ITEMS else (item, True)
+        )
         self._on_copy = on_copy
         self._recent: list = []
         self._on_toggle = on_toggle
@@ -62,7 +67,7 @@ class Tray:
                 pystray.Menu.SEPARATOR,
                 *(self._setting_item(key) for key in KEYS),
                 pystray.Menu.SEPARATOR,
-                *(item(label, self._opener(label)) for label in ui.FILE_ITEMS),
+                *(self._file_item(label) for label in ui.FILE_ITEMS),
                 item(ui.CHANGE_SHORTCUT, lambda: self._ask_in_background()),
                 pystray.Menu.SEPARATOR,
                 item(ui.QUIT, lambda: self._icon.stop()),
@@ -127,6 +132,20 @@ class Tray:
     def _status(self) -> str:
         return ui.status(self._state, self._result, describe(self._hotkey), self._style)
 
+    def refresh(self) -> None:
+        self._refresh()
+
+    def inform(self, title: str, text: str) -> None:
+        with self._asking:
+            _inform(title, text)
+
+    def _file_item(self, label: str) -> pystray.MenuItem:
+        return pystray.MenuItem(
+            lambda _: self._label_for(label)[0],
+            self._opener(label),
+            enabled=lambda _: self._label_for(label)[1],
+        )
+
     def _opener(self, label: str) -> Callable[[], None]:
         # Its own thread: a download asks first, and that box must not hold up the tray.
         return lambda: threading.Thread(target=self._on_open, args=(label,), daemon=True).start()
@@ -187,6 +206,17 @@ def _ask(text: str) -> str | None:
     entry.select_range(0, "end")
     root.mainloop()
     return answer[0] if answer else None
+
+
+def _inform(title: str, text: str) -> None:
+    import tkinter as tk
+    from tkinter import messagebox
+
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    messagebox.showinfo(title, text, parent=root)
+    root.destroy()
 
 
 def _confirm(title: str, text: str, yes: str) -> bool:

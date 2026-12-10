@@ -253,17 +253,17 @@ def test_downloads_ask_first(service, monkeypatch):
     fetched, asked, shown = [], [], []
     monkeypatch.setattr(rewriter, "download", lambda size: fetched.append(size.name))
     monkeypatch.setattr(translator, "download", lambda: fetched.append("translator"))
-    service.on_output = shown.append
+    service.inform = lambda title, text: shown.append(title)
     service.confirm = lambda title, text, yes: asked.append(text) or len(asked) > 1
     service.open_file(ui.DOWNLOAD_TRANSLATOR)  # the first box is cancelled
     service.open_file(ui.DOWNLOAD_TRANSLATOR)
     service.open_file(ui.DOWNLOAD_LARGE)
     for thread in threading.enumerate():
-        if thread is not threading.current_thread():
-            thread.join(timeout=2)
+        if thread is not threading.current_thread() and thread.name != "MainThread":
+            thread.join(timeout=3)
     assert "US$1M" in asked[0] and "Software Mansion" in asked[0] and "1.5 GB" in asked[2]
     assert sorted(fetched) == ["large", "translator"]
-    assert "The translator is ready" in shown and "The rewriter is ready" in shown
+    assert "The translator is downloaded" in shown and "The rewriter: better is downloaded" in shown
 
 
 def test_download_command_fetches_the_optional_models(monkeypatch):
@@ -293,3 +293,54 @@ def test_linux_question_box(monkeypatch):
     assert calls[0][:2] == ["zenity", "--question"] and "--ok-label=Download" in calls[0]
     monkeypatch.setattr(notify_linux.subprocess, "run", lambda args, env: Done(1))
     assert not notify_linux.confirm("Download?", "", "Download")
+
+
+def test_download_items_show_progress_then_offer_removal(service, monkeypatch):
+    import threading
+
+    from jargon import optional, ui
+
+    model = optional.MODELS[ui.DOWNLOAD_TRANSLATOR]
+    release, labels, asked = threading.Event(), [], []
+
+    def fetch():
+        (model.folder() / "model/safetensors/fp16").mkdir(parents=True)
+        (model.folder() / "model/safetensors/fp16/model.safetensors").write_bytes(b"x" * 1000)
+        release.wait(3)
+
+    monkeypatch.setattr(
+        optional, "MODELS", {model.item: optional.Model(**{**model.__dict__, "fetch": fetch})}
+    )
+    service.on_menu_change = lambda: labels.append(service.model_item(model.item))
+    service.confirm = lambda title, text, yes: asked.append((title, yes)) or True
+    assert service.model_item(model.item) == ("Download translator (90 MB)…", True)
+    service.open_file(model.item)
+    assert service.model_item(model.item) == ("Downloading translator… 0%", False)
+    service.open_file(model.item)  # chosen again while downloading: nothing happens
+    release.set()
+    for thread in threading.enumerate():
+        if thread is not threading.current_thread() and thread.name != "MainThread":
+            thread.join(timeout=3)
+    assert service.model_item(model.item) == ("Remove translator (90 MB)…", True)
+    service.open_file(model.item)
+    assert asked == [("Download the translator?", "Download"), ("Remove the translator?", "Remove")]
+    assert not model.folder().exists()
+    assert service.model_item(model.item)[0] == "Download translator (90 MB)…"
+
+
+def test_progress_counts_what_is_on_disk(tmp_path):
+    from jargon import optional
+
+    model = optional.Model(
+        **{
+            **optional.MODELS["Download translator (90 MB)…"].__dict__,
+            "folder": lambda: tmp_path / "m",
+            "bytes": 1000,
+        }
+    )
+    assert optional.progress(model) == 0
+    (tmp_path / "m" / ".cache").mkdir(parents=True)
+    (tmp_path / "m" / ".cache" / "part.incomplete").write_bytes(b"x" * 420)
+    assert optional.progress(model) == 42
+    (tmp_path / "m" / "done").write_bytes(b"x" * 2000)
+    assert optional.progress(model) == 99

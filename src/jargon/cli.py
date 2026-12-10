@@ -118,6 +118,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             settings=settings,
             on_copy=service.copy,
             on_open=service.open_file,
+            label_for=service.model_item,
         )
     elif cfg.IS_LINUX:
         from jargon.hotkey import describe
@@ -131,6 +132,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             settings=settings,
             on_copy=service.copy,
             on_open=service.open_file,
+            label_for=service.model_item,
         )
         shortcut = autosetup.gnome_shortcut()
         announce(describe(shortcut) if shortcut else "")
@@ -144,10 +146,13 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             settings=settings,
             on_copy=service.copy,
             on_open=service.open_file,
+            label_for=service.model_item,
         )
     service.on_state_change = ui.show
     service.on_output = ui.show_result
     service.on_history = ui.show_history
+    service.on_menu_change = ui.refresh
+    service.inform = ui.inform
     if cfg.IS_LINUX:
         from jargon.notify_linux import confirm
 
@@ -182,6 +187,9 @@ class _Service:
 
         self.on_state_change: Callable[..., None] = lambda state, style="": None
         self.confirm: Callable[[str, str, str], bool] = lambda title, text, yes: False  # the menu's
+        self.inform: Callable[[str, str], None] = lambda title, text: None
+        self.on_menu_change: Callable[[], None] = lambda: None
+        self._downloading: dict[str, int] = {}  # menu item -> percent
         self.on_main: Callable[..., None] = lambda job, *args: job(*args)  # macOS: main thread
         self.port, self.style_hotkeys = config.port, {}
         self._styles_seen: float | None = -1.0
@@ -307,32 +315,65 @@ class _Service:
         notice, self._notice = self._notice, ""
         self.on_output(notice or how)
 
+    def model_item(self, item: str) -> tuple[str, bool]:
+        """The label of one of the menu's download items, and whether it can be chosen."""
+        from jargon import optional, ui
+
+        model = optional.MODELS[item]
+        status = self._downloading.get(item)
+        if status is None:
+            status = "installed" if model.installed() else "absent"
+        return ui.model_item(model.name, model.size, status)
+
     def download(self, item: str) -> None:
-        """One of the menu's download items: ask, then fetch in the background."""
+        """One of the menu's download items: ask, then fetch in the background, showing the
+        progress in the item; or, once it is there, ask and remove it."""
         import threading
 
-        from jargon import rewriter, translator, ui
+        from jargon import optional, ui
 
-        if item == ui.DOWNLOAD_TRANSLATOR:
-            what, fetch, text = "translator", translator.download, ui.TRANSLATOR_TEXT
-        else:
-            size = rewriter.LARGE if item == ui.DOWNLOAD_LARGE else rewriter.SMALL
-            what, fetch = "rewriter", lambda: rewriter.download(size)
-            params = {"size": "2B" if size is rewriter.LARGE else "0.8B", "download": size.size}
-            text = ui.REWRITER_TEXT.format(**params)
-        if not self.confirm(f"Download the {what}?", text, ui.DOWNLOAD):
+        model = optional.MODELS[item]
+        if item in self._downloading:
             return
+        if model.installed():
+            if self.confirm(
+                f"Remove the {model.name}?", ui.REMOVE_TEXT.format(size=model.size), ui.REMOVE
+            ):
+                self.rewriter.unload()
+                self.translator.unload()
+                optional.remove(model)
+                self.on_menu_change()
+            return
+        if not self.confirm(f"Download the {model.name}?", model.text, ui.DOWNLOAD):
+            return
+        self._downloading[item] = 0
+        self.on_menu_change()
+        finished = threading.Event()
+
+        def watch() -> None:
+            while not finished.wait(1):
+                self._downloading[item] = optional.progress(model)
+                self.on_menu_change()
 
         def run() -> None:
-            self.on_output(f"Downloading the {what}…")
+            threading.Thread(target=watch, daemon=True).start()
             try:
-                fetch()
+                model.fetch()
+                ok = True
             except Exception:
-                log.exception("Could not download the %s", what)
-                self.on_output(f"Could not download the {what} (see the log)")
-                return
-            self._told.discard(what)
-            self.on_output(f"The {what} is ready")
+                log.exception("Could not download the %s", model.name)
+                ok = False
+            finished.set()
+            del self._downloading[item]
+            self.on_menu_change()
+            if ok:
+                self._told.discard(model.what)
+                self.inform(f"The {model.name} is downloaded", ui.DOWNLOADED_TEXT)
+            else:
+                self.inform(
+                    f"Could not download the {model.name}",
+                    "Check the internet connection and try again from the menu.",
+                )
 
         threading.Thread(target=run, daemon=True).start()
 

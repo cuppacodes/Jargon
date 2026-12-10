@@ -63,6 +63,16 @@ def confirm(title: str, text: str, yes: str) -> bool:
     return result.returncode == 0
 
 
+def inform(title: str, text: str) -> None:
+    try:
+        subprocess.run(
+            ["zenity", "--info", f"--title={title}", f"--text={text}", "--width=380"],
+            env=system_env(),
+        )
+    except OSError:
+        _notify(title, text)
+
+
 def tell(title: str, text: str) -> None:
     try:
         subprocess.run(

@@ -41,7 +41,8 @@ OPEN_NOTES = "Open notes folder"
 DOWNLOAD_SMALL = "Download rewriter: faster (0.55 GB)…"
 DOWNLOAD_LARGE = "Download rewriter: better (1.5 GB)…"
 DOWNLOAD_TRANSLATOR = "Download translator (90 MB)…"
-DOWNLOAD, DOWNLOAD_TITLE = "Download", "Download"
+DOWNLOAD, REMOVE = "Download", "Remove"
+DOWNLOAD_ITEMS = [DOWNLOAD_SMALL, DOWNLOAD_LARGE, DOWNLOAD_TRANSLATOR]  # labels change
 # Items that open the user's own files or fetch an optional model, in menu order; each menu
 # calls on_open(item).
 FILE_ITEMS = [
@@ -63,6 +64,23 @@ TRANSLATOR_TEXT = (
     "Its licence is free for people and organisations with under US$1M yearly revenue. Larger "
     "companies need Software Mansion's own licence to use it for work."
 )
+REMOVE_TEXT = (
+    "This frees {size}. You can download it again from this menu. If both rewriters are "
+    "downloaded, styles use the better one."
+)
+DOWNLOADED_TEXT = "Styles that need it use it from your next dictation."
+
+
+def model_item(name: str, size: str, status: str | int) -> tuple[str, bool]:
+    """A download item's label and whether it can be chosen. status: "absent", "installed" or
+    a download's progress in percent."""
+    if status == "installed":
+        return f"Remove {name} ({size})…", True
+    if isinstance(status, int):
+        return f"Downloading {name}… {status}%", False
+    return f"Download {name} ({size})…", True
+
+
 NEEDS = {
     "rewriter": "Styles with an instruction need the rewriter: download it from this menu",
     "translator": "Styles that translate need the translator: download it from this menu",

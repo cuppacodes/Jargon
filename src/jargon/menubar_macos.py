@@ -68,12 +68,17 @@ class MenuBar:
         settings: Settings,
         on_copy: Callable[[str], None] = lambda text: None,
         on_open: Callable[[str], None] = lambda item: None,
+        label_for: Callable[[str], tuple[str, bool]] = lambda item: (item, True),
     ) -> None:
         """on_copy: copies a dictation chosen from the Recent menu to the clipboard.
 
         on_open: opens the file behind one of ui.FILE_ITEMS.
+        label_for: a download item's current label, and whether it can be chosen.
         """
         self._on_open = on_open
+        self._label_for = lambda item: (
+            label_for(item) if item in ui.DOWNLOAD_ITEMS else (item, True)
+        )
         self._on_copy = on_copy
         self._recent: list = []
         self.on_toggle = on_toggle
@@ -107,8 +112,10 @@ class MenuBar:
         for tag, item in enumerate(self._setting_items.values()):
             item.setTag_(tag)
         menu.addItem_(NSMenuItem.separatorItem())
+        self._file_items = {}
         for tag, label in enumerate(ui.FILE_ITEMS):
-            self._add(menu, label, "openFile:").setTag_(tag)
+            self._file_items[label] = self._add(menu, label, "openFile:")
+            self._file_items[label].setTag_(tag)
         self._add(menu, ui.CHANGE_SHORTCUT, "changeShortcut:")
         self._add(menu, "Permissions…", "permissions:")
         menu.addItem_(NSMenuItem.separatorItem())
@@ -124,6 +131,12 @@ class MenuBar:
 
     def show_result(self, how: str) -> None:
         AppHelper.callAfter(self._set, result=ui.result(how))
+
+    def refresh(self) -> None:
+        AppHelper.callAfter(self._refresh)
+
+    def inform(self, title: str, text: str) -> None:
+        AppHelper.callAfter(self._alert, title, text, ["OK"])
 
     def show_history(self, entries: list) -> None:
         """entries: (time, text) pairs, newest first."""
@@ -206,6 +219,10 @@ class MenuBar:
         for key, item in self._setting_items.items():
             item.setEnabled_(self._settings.is_available(key))
             item.setState_(int(self._settings.is_on(key)))  # checkmark
+        for label, item in self._file_items.items():
+            title, enabled = self._label_for(label)
+            item.setTitle_(title)
+            item.setEnabled_(enabled)
 
     def _add(self, menu: NSMenu, title: str, action: str | None, key: str = "") -> NSMenuItem:
         entry = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, key)

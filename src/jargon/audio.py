@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import wave
 
@@ -22,6 +23,7 @@ class Recorder:
 
     def start(self) -> None:
         self._chunks = []
+        rescan()
         self._stream = sd.InputStream(
             samplerate=SAMPLE_RATE,
             channels=1,
@@ -49,6 +51,18 @@ class Recorder:
     def _on_audio(self, data: np.ndarray, _frames: int, _time: object, _status: object) -> None:
         with self._lock:
             self._chunks.append(data.copy())
+
+
+def rescan() -> None:
+    """Look at the microphones as they are now. PortAudio lists them once, when it starts, so
+    headphones connected later (AirPods) would otherwise be missed, or their old entry used, and
+    recording fails or hears nothing. Takes a few milliseconds. Not needed on Linux, where the
+    default device follows the system's choice (and rescanning takes a quarter of a second)."""
+    if sys.platform.startswith("linux"):
+        return
+    sd.stop()  # a feedback sound still playing
+    sd._terminate()
+    sd._initialize()
 
 
 def read_wav(path: str) -> np.ndarray:

@@ -113,6 +113,10 @@ takes over 30 seconds you get the text as the style's rules left it.
 | Download rewriter: better | Qwen3.5 2B, 4-bit | 1.5 GB | 5–13 s, fewer mistakes |
 | Download translator | versorMT-EU10 | 90 MB | under 1 s |
 
+While a model downloads, its menu item shows the progress, and a box says when it's done.
+Once downloaded, the item becomes **Remove…**, which frees the space. If both rewriters are
+downloaded, styles use the better one; to switch to the faster one, remove the better one.
+
 The translator turns English into German, Greek, Spanish, French, Italian, Dutch, Polish,
 Portuguese or Romanian. The rewriters can be told to translate, but they make mistakes that
 change the meaning. On the command line: `jargon download --rewriter small` (or `large`) and
@@ -308,6 +312,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `styles.py` | Styles: rules for the text, each with its own hotkey |
 | `rewriter.py` | The optional rewriter (Qwen3.5 on onnxruntime) |
 | `translator.py` | The optional translator (versorMT-EU10 in NumPy) |
+| `optional.py` | Downloading and removing the optional models |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
 | `tray_windows.py` | Windows system-tray icon |

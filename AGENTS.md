@@ -94,6 +94,12 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **macOS keyboard layout.** Reading it off the main thread crashes the app now and then
   (`dispatch_assert_queue_fail`). pynput's `Controller()` reads it, so `make_output` creates it
   early, on the main thread.
+- **Microphones that appear later.** PortAudio lists devices once, at start-up, so AirPods
+  connected afterwards gave "Nothing heard" and then error -9986. `audio.rescan()` re-reads
+  them before each recording on macOS and Windows (3 ms); Linux doesn't need it (and it takes
+  250 ms there).
+- **Tests never touch real folders.** `tests/conftest.py` points config, data and models at a
+  temporary folder; a test of "Remove…" once deleted a real downloaded model.
 - **Python version.** onnxruntime has no wheels for Python 3.15; `.python-version` pins
   3.13.
 - **NixOS onnxruntime.** The nixpkgs build enables OpenVINO, which crashes on this model,
