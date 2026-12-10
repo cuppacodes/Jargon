@@ -62,8 +62,12 @@ class Daemon:
         run_in_background: Callable[[Callable[[], None]], None] = _in_thread,
         on_state_change: Callable[[State], None] = lambda state: None,
         phrase_mode: bool = False,
+        on_dictation: Callable[[str], None] = lambda text: None,
     ) -> None:
-        """phrase_mode: transcribe and output each phrase when the speaker pauses."""
+        """phrase_mode: transcribe and output each phrase when the speaker pauses.
+
+        on_dictation: called with the whole text of each dictation, once it is delivered.
+        """
         self._recorder = recorder
         self._transcriber = transcriber
         self._output = output
@@ -73,6 +77,7 @@ class Daemon:
         self._background = run_in_background
         self._on_state_change = on_state_change
         self._phrase_mode = phrase_mode
+        self._on_dictation = on_dictation
 
         self._lock = threading.Lock()
         self._state = State.IDLE
@@ -210,6 +215,8 @@ class Daemon:
         try:
             if texts and not by_phrase:
                 output(" ".join(texts))
+            if texts:
+                self._on_dictation(" ".join(texts))
             if failed or not texts:
                 if not texts:
                     log.info("Nothing heard")

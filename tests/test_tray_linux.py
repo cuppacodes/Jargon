@@ -9,18 +9,19 @@ from jargon.config import Config
 from jargon.daemon import State
 from jargon.settings import KEYS, Settings
 
-AUTO_TYPE, PHRASE_MODE, START_AT_LOGIN = tl.SETTINGS
+AUTO_TYPE, PHRASE_MODE, HISTORY, START_AT_LOGIN = tl.SETTINGS
 
 
 class Desk:
     """Plays the desktop: sends the tray the requests a top bar would."""
 
     def __init__(self):
-        self.keys, self.saved, self.toggles = "<ctrl>+<alt>+j", {}, []
+        self.keys, self.saved, self.toggles, self.copied = "<ctrl>+<alt>+j", {}, [], []
         self.tray = tl.Tray(
             lambda: self.keys,
             on_toggle=lambda: self.toggles.append(1),
             on_change_hotkey=self.change,
+            on_copy=self.copied.append,
             settings=Settings(Config(), lambda config: None, lambda on: None, self.saved.update),
         )
 
@@ -60,7 +61,7 @@ def test_icon_changes_colour_with_state():
 def test_menu_lists_every_entry():
     _, (_, _, children) = Desk().call("GetLayout", "iias", [0, -1, []])
     ids = [child.value[0] for child in children]
-    assert len(ids) == len(set(ids)) == 7 + len(KEYS)
+    assert len(ids) == len(set(ids)) == 9 + len(KEYS)
 
 
 def test_menu_follows_the_dictation():
@@ -82,14 +83,20 @@ def test_setting_checkmarks(monkeypatch):
     def states():
         return [desk.prop(i, "toggle-state") for i in tl.SETTINGS]
 
-    assert states() == [0, 0, 1]
+    assert states() == [0, 0, 0, 1]
     assert not desk.prop(PHRASE_MODE, "enabled")
     desk.click(AUTO_TYPE)
     assert desk.prop(PHRASE_MODE, "enabled")
     desk.click(PHRASE_MODE)
+    desk.click(HISTORY)
     desk.click(START_AT_LOGIN)
-    assert states() == [1, 1, 0]
-    assert desk.saved == {"output": "type", "phrase_mode": True, "start_at_login": False}
+    assert states() == [1, 1, 1, 0]
+    assert desk.saved == {
+        "output": "type",
+        "phrase_mode": True,
+        "history": True,
+        "start_at_login": False,
+    }
 
 
 def test_turning_on_auto_type_explains_what_it_needs(monkeypatch):
@@ -127,3 +134,20 @@ def test_quit():
     desk = Desk()
     desk.click(tl.QUIT)
     assert desk.tray._quit.is_set()
+
+
+def test_recent_menu_lists_dictations_and_copies_one(monkeypatch):
+    from datetime import datetime
+
+    desk = Desk()
+    monkeypatch.setattr(desk.tray._loop, "run_in_executor", lambda _, job, *args: job(*args))
+    assert desk.prop(tl.RECENT, "enabled") is False
+    desk.tray._set_recent(
+        [(datetime(2026, 1, 1, 9, 41), "second"), (datetime(2026, 1, 1, 9, 40), "first")]
+    )
+    _, (_, _, children) = desk.call("GetLayout", "iias", [0, -1, []])
+    recent = next(c.value for c in children if c.value[0] == tl.RECENT)
+    assert [k.value[1]["label"].value for k in recent[2]] == ["09:41  second", "09:40  first"]
+    assert desk.prop(tl.RECENT, "enabled") is True
+    desk.click(tl.FIRST_RECENT + 1)
+    assert desk.copied == ["first"]

@@ -20,7 +20,11 @@ class Tray:
         on_toggle: Callable[[], None],
         on_change_hotkey: Callable[[str], None],
         settings: Settings,
+        on_copy: Callable[[str], None] = lambda text: None,
     ) -> None:
+        """on_copy: copies a dictation chosen from the Recent menu to the clipboard."""
+        self._on_copy = on_copy
+        self._recent: list = []
         self._on_toggle = on_toggle
         self._on_change_hotkey = on_change_hotkey
         self._settings = settings
@@ -44,6 +48,12 @@ class Tray:
                     default=True,
                 ),
                 pystray.Menu.SEPARATOR,
+                item(
+                    ui.RECENT,
+                    pystray.Menu(lambda: map(self._recent_item, self._recent)),
+                    enabled=lambda _: bool(self._recent),
+                ),
+                pystray.Menu.SEPARATOR,
                 *(self._setting_item(key) for key in KEYS),
                 pystray.Menu.SEPARATOR,
                 item(ui.CHANGE_SHORTCUT, lambda: self._ask_in_background()),
@@ -63,6 +73,11 @@ class Tray:
 
     def show_result(self, how: str) -> None:
         self._result = ui.RESULTS.get(how, "")
+        self._refresh()
+
+    def show_history(self, entries: list) -> None:
+        """entries: (time, text) pairs, newest first."""
+        self._recent = list(entries)
         self._refresh()
 
     def run(self) -> None:
@@ -104,6 +119,10 @@ class Tray:
 
     def _status(self) -> str:
         return ui.status(self._state, self._result, describe(self._hotkey))
+
+    def _recent_item(self, entry: tuple) -> pystray.MenuItem:
+        when, text = entry
+        return pystray.MenuItem(ui.recent_label(when, text), lambda: self._on_copy(text))
 
     def _setting_item(self, key: str) -> pystray.MenuItem:
         return pystray.MenuItem(

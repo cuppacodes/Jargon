@@ -1,0 +1,62 @@
+"""The service behind the menus: history, delivering the latest again, and the IPC commands."""
+
+import pytest
+
+from jargon import audio, cli, feedback, ipc, output, transcriber
+from jargon.config import Config
+
+
+class Sound:
+    def __init__(self, _on):
+        self.errors = 0
+
+    def error(self, wait=False):
+        self.errors += 1
+
+
+@pytest.fixture
+def service(monkeypatch):
+    delivered, copied = [], []
+    monkeypatch.setattr(audio, "Recorder", lambda device: None)
+    monkeypatch.setattr(transcriber, "Transcriber", lambda path, threads: None)
+    monkeypatch.setattr(feedback, "Feedback", Sound)
+    monkeypatch.setattr(
+        output, "make_output", lambda mode: lambda text: delivered.append(text) or "copied"
+    )
+    monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
+    monkeypatch.setattr(ipc, "Server", lambda port, handle: None)
+    s = cli._Service(Config(history=True))
+    s.delivered, s.copied = delivered, copied
+    return s
+
+
+def test_again_delivers_the_latest_dictation(service):
+    shown = []
+    service.on_history = shown.append
+    service._remember("first")
+    service._remember("second")
+    assert [text for _, text in shown[-1]] == ["second", "first"]
+    assert service._handle("again") == "idle"
+    assert service.delivered == ["second"]
+
+
+def test_again_with_nothing_kept_plays_the_error_sound(service):
+    service.again()
+    assert service.delivered == [] and service.feedback.errors == 1
+
+
+def test_turning_history_off_forgets_and_updates_the_menu(service):
+    shown = []
+    service.on_history = shown.append
+    service._remember("secret")
+    service.apply(Config(history=False))
+    assert shown[-1] == [] and service.history.latest() is None
+    service._remember("not kept")
+    assert service.history.latest() is None
+
+
+def test_choosing_from_recent_copies(service):
+    results = []
+    service.on_output = results.append
+    service.copy("hello")
+    assert service.copied == ["hello"] and results == ["copied"]

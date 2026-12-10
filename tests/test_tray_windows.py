@@ -23,7 +23,14 @@ class Menu:
     SEPARATOR = Item("", None)
 
     def __init__(self, *items):
-        self.items = items
+        self._items = items
+
+    @property
+    def items(self):
+        """pystray also takes one function that makes the items each time the menu opens."""
+        if len(self._items) == 1 and callable(self._items[0]):
+            return tuple(self._items[0]())
+        return self._items
 
 
 class Icon:
@@ -42,9 +49,11 @@ def tray(monkeypatch):
     monkeypatch.setitem(hotkey.NAMES, "<alt>", "Alt")  # as on Windows
     from jargon.tray_windows import Tray
 
-    changes = []
+    changes, copied = [], []
     settings = Settings(Config(), lambda config: None, lambda on: None, lambda change: None)
-    return Tray("<ctrl>+<alt>+j", lambda: None, changes.append, settings), changes
+    tray = Tray("<ctrl>+<alt>+j", lambda: None, changes.append, settings, copied.append)
+    tray.copied = copied
+    return tray, changes
 
 
 def labels(tray):
@@ -76,3 +85,17 @@ def test_change_shortcut(tray):
     tray.ask_for_shortcut(lambda text: None, told.append)  # cancelled
     assert changes == ["<ctrl>+<shift>+<space>"]
     assert len(told) == 1 and "esc" in told[0]
+
+
+def test_recent_menu(tray):
+    from datetime import datetime
+
+    tray, _ = tray
+    recent = next(i for i in tray._icon.menu.items if i.label() == "Recent")
+    assert recent.enabled(recent) is False
+    tray.show_history([(datetime(2026, 1, 1, 9, 41), "hello there")])
+    assert recent.enabled(recent) is True
+    [entry] = recent.action.items
+    assert entry.label() == "09:41  hello there"
+    entry.action()
+    assert tray.copied == ["hello there"]

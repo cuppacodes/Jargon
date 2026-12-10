@@ -57,6 +57,9 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **macOS hotkeys.** Don't watch the keyboard with pynput: if Ctrl is released before J, Option
   turns the J release into "∆", J looks stuck and Ctrl+Option alone toggles. `hotkey_macos.py`
   uses the system hotkey service, which also needs no permission. Windows still uses pynput.
+- **History stays in memory.** "Keep recent dictations" is off by default and keeps 10 in a
+  deque, never on disk. Choosing one from Recent copies it; the history hotkey (and `jargon
+  again` on Linux, a second GNOME binding) delivers the latest through the current output.
 - **Same app everywhere.** The three menus have the same items, wording (`ui.py`), icons and
   "Change shortcut…" box (native on each: an alert on macOS, zenity on Linux, tkinter on
   Windows). Only macOS has "Permissions…", because only macOS needs one. Keep them in step.

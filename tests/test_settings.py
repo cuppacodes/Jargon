@@ -1,7 +1,7 @@
 import pytest
 
 from jargon.config import Config
-from jargon.settings import AUTO_TYPE, KEYS, PHRASE_MODE, START_AT_LOGIN, Settings
+from jargon.settings import AUTO_TYPE, HISTORY, KEYS, PHRASE_MODE, START_AT_LOGIN, Settings
 
 
 @pytest.fixture
@@ -16,6 +16,7 @@ def test_defaults(s):
     assert {key: s.is_on(key) for key in KEYS} == {
         AUTO_TYPE: False,
         PHRASE_MODE: False,
+        HISTORY: False,
         START_AT_LOGIN: True,
     }
 
@@ -63,3 +64,10 @@ def test_start_at_login_stays_put_if_the_system_refuses(s):
     s.flip(START_AT_LOGIN)
     assert s.is_on(START_AT_LOGIN)
     assert s.saved == {}
+
+
+def test_history_applies_and_saves(s):
+    s.flip(HISTORY)
+    assert s.is_on(HISTORY)
+    assert s.applied[-1].history is True
+    assert s.saved == {"history": True}

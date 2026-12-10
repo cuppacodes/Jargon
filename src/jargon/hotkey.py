@@ -35,8 +35,8 @@ NAMED_KEYS = {"space", *(f"f{n}" for n in range(1, 13))}
 GNOME_NAMES = {"<ctrl>": "<Control>", "<alt>": "<Alt>", "<shift>": "<Shift>", "<cmd>": "<Super>"}
 
 
-def listen(hotkey: str, callback: Callable[[], None], types: bool) -> Callable[[], None]:
-    """Start calling `callback` whenever `hotkey` is pressed. Returns a function to stop.
+def listen(hotkeys: dict[str, Callable[[], None]], types: bool) -> Callable[[], None]:
+    """Call each hotkey's function whenever it is pressed. Returns a function to stop.
 
     types: whether Jargon will also type, which needs a permission on macOS.
     """
@@ -45,11 +45,11 @@ def listen(hotkey: str, callback: Callable[[], None], types: bool) -> Callable[[
 
         if types:
             request_typing_permission()
-        return hotkey_macos.listen(hotkey, callback)
+        return hotkey_macos.listen(hotkeys)
 
     from pynput.keyboard import GlobalHotKeys
 
-    listener = GlobalHotKeys({hotkey: callback})
+    listener = GlobalHotKeys(hotkeys)
     listener.start()
     return listener.stop
 

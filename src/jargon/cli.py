@@ -1,4 +1,5 @@
-"""Command-line entry point: `jargon daemon | app | toggle | status | transcribe | download`."""
+"""Command-line entry point: `jargon daemon | app | toggle | again | status | transcribe |
+download`."""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("daemon", help="run the background dictation service")
     commands.add_parser("app", help="run as the packaged app (first-launch setup, menu bar)")
     commands.add_parser("toggle", help="start or stop dictation")
+    commands.add_parser("again", help="deliver the latest dictation again (needs history on)")
     commands.add_parser("status", help="show whether the daemon is idle, recording or busy")
     transcribe = commands.add_parser("transcribe", help="transcribe a WAV file (to check a setup)")
     transcribe.add_argument("file", help="path to a .wav file")
@@ -34,6 +36,7 @@ def main(argv: list[str] | None = None) -> None:
         "daemon": run_daemon,
         "app": run_app,
         "toggle": toggle,
+        "again": again,
         "status": status,
         "download": fetch,
         "transcribe": transcribe_file,
@@ -45,7 +48,7 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
     """Background service for the command-line install."""
     _setup_logging()
     service = _Service(config)
-    service.listen_for_hotkey(config.hotkey, config.types)
+    service.listen_for_hotkeys(config.types)
     try:
         if cfg.IS_MACOS:  # the hotkey needs the main thread's event loop
             import threading
@@ -86,10 +89,11 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             announce(describe(shortcut) if shortcut else "", already_running=True)
         raise
 
-    settings = Settings(config, service.apply_output, autosetup.set_start_at_login)
+    settings = Settings(config, service.apply, autosetup.set_start_at_login)
 
     def change_hotkey(hotkey: str) -> None:
-        service.listen_for_hotkey(hotkey, settings.config.types)
+        service.hotkey = hotkey
+        service.listen_for_hotkeys(settings.config.types)
         cfg.save({"hotkey": hotkey})
 
     if cfg.IS_MACOS:
@@ -100,6 +104,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             on_toggle=service.daemon.toggle,
             on_change_hotkey=change_hotkey,
             settings=settings,
+            on_copy=service.copy,
         )
     elif cfg.IS_LINUX:
         from jargon.hotkey import describe
@@ -111,6 +116,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             on_toggle=service.daemon.toggle,
             on_change_hotkey=autosetup.set_gnome_shortcut,
             settings=settings,
+            on_copy=service.copy,
         )
         shortcut = autosetup.gnome_shortcut()
         announce(describe(shortcut) if shortcut else "")
@@ -122,10 +128,12 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             on_toggle=service.daemon.toggle,
             on_change_hotkey=change_hotkey,
             settings=settings,
+            on_copy=service.copy,
         )
     service.on_state_change = ui.show
     service.on_output = ui.show_result
-    service.listen_for_hotkey(config.hotkey, config.types)
+    service.on_history = ui.show_history
+    service.listen_for_hotkeys(config.types)
     threading.Thread(target=service.server.serve_forever, daemon=True).start()
     try:
         ui.run()  # the menu-bar/tray event loop must own the main thread
@@ -141,20 +149,27 @@ class _Service:
         from jargon.audio import Recorder
         from jargon.daemon import Daemon
         from jargon.feedback import Feedback
+        from jargon.history import History
         from jargon.transcriber import Transcriber
 
         self.on_state_change: Callable[[object], None] = lambda state: None
         self.on_output: Callable[[str], None] = lambda how: None
+        self.on_history: Callable[[list], None] = lambda entries: None
         self._stop_hotkey: Callable[[], None] = lambda: None
+        self.hotkey, self.history_hotkey = config.hotkey, config.history_hotkey
+        self.history = History(config.history)
+        self.feedback = Feedback(config.sounds)
+        self.output = self._output(config)
         self.daemon = Daemon(
             recorder=Recorder(config.input_device),
             transcriber=Transcriber(config.model_path, config.threads),
-            output=self._output(config),
-            feedback=Feedback(config.sounds),
+            output=self.output,
+            feedback=self.feedback,
             max_record_seconds=config.max_record_seconds,
             phrase_mode=config.types_phrases,
             idle_unload_seconds=config.idle_unload_minutes * 60,
             on_state_change=lambda state: self.on_state_change(state),
+            on_dictation=self._remember,
         )
         try:
             self.server = ipc.Server(config.port, self._handle)
@@ -163,8 +178,41 @@ class _Service:
             sys.exit(0)
         log.info("Jargon ready on %s:%d", ipc.HOST, config.port)
 
-    def apply_output(self, config: cfg.Config) -> None:
-        self.daemon.set_output(self._output(config), config.types_phrases)
+    def apply(self, config: cfg.Config) -> None:
+        """Settings changed in the menu: output takes effect from the next dictation."""
+        self.output = self._output(config)
+        self.daemon.set_output(self.output, config.types_phrases)
+        if config.history != self.history.on:
+            self.history.turn(config.history)
+            self.on_history(self.history.entries())
+
+    def again(self) -> None:
+        """Deliver the latest dictation again, as the next one would be (or the error sound)."""
+        latest = self.history.latest()
+        if latest is None:
+            self.feedback.error()
+            return
+        try:
+            self.output(latest)
+        except Exception:
+            log.exception("Output failed")
+            self.feedback.error()
+
+    def copy(self, text: str) -> None:
+        """A dictation chosen from the Recent menu. Always copied: typing into a menu is no use."""
+        from jargon.output import copy_to_clipboard
+
+        try:
+            copy_to_clipboard(text)
+            self.on_output("copied")
+        except Exception:
+            log.exception("Could not copy")
+            self.feedback.error()
+
+    def _remember(self, text: str) -> None:
+        if self.history.on:
+            self.history.add(text)
+            self.on_history(self.history.entries())
 
     def _output(self, config: cfg.Config) -> Callable[[str], str]:
         from jargon.output import make_output
@@ -178,14 +226,17 @@ class _Service:
 
         return deliver
 
-    def listen_for_hotkey(self, hotkey: str, types: bool) -> None:
+    def listen_for_hotkeys(self, types: bool) -> None:
         if cfg.IS_LINUX:
-            return  # GNOME's own shortcut runs `jargon toggle`
+            return  # GNOME's own shortcuts run `jargon toggle` and `jargon again`
         from jargon.hotkey import listen
 
+        hotkeys = {self.hotkey: self.daemon.toggle}
+        if self.history_hotkey != self.hotkey:
+            hotkeys[self.history_hotkey] = self.again
         self._stop_hotkey()
-        self._stop_hotkey = listen(hotkey, self.daemon.toggle, types)
-        log.info("Hotkey %s active", hotkey)
+        self._stop_hotkey = listen(hotkeys, types)
+        log.info("Hotkeys active: %s", ", ".join(hotkeys))
 
     def close(self) -> None:
         self._stop_hotkey()
@@ -195,6 +246,8 @@ class _Service:
     def _handle(self, command: str) -> str:
         if command == "toggle":
             self.daemon.toggle()
+        elif command == "again":
+            self.again()
         elif command != "status":
             return f"error: unknown command '{command}'"
         return self.daemon.state.value
@@ -202,6 +255,10 @@ class _Service:
 
 def toggle(config: cfg.Config, _args: argparse.Namespace) -> None:
     _send(config, "toggle")
+
+
+def again(config: cfg.Config, _args: argparse.Namespace) -> None:
+    _send(config, "again")
 
 
 def status(config: cfg.Config, _args: argparse.Namespace) -> None:

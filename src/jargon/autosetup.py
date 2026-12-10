@@ -19,9 +19,15 @@ from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
 log = logging.getLogger(__name__)
 
 GNOME_SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
-GNOME_PATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/jargon/"
+GNOME_FOLDER = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
+GNOME_PATH = f"{GNOME_FOLDER}jargon/"
 GNOME_KEY = f"{GNOME_SCHEMA}.custom-keybinding:{GNOME_PATH}"
 GNOME_BINDING = "<Control><Alt>j"
+# Jargon's GNOME shortcuts: folder, name, the command it sends, the default keys.
+GNOME_SHORTCUTS = [
+    ("jargon", "Jargon dictation", "toggle", GNOME_BINDING),
+    ("jargon-again", "Jargon: the latest dictation again", "again", "<Control><Alt>h"),
+]
 
 
 def run(port: int, start_at_login: bool) -> None:
@@ -65,9 +71,9 @@ def autostart_entry(command: str) -> str:
     )
 
 
-def toggle_command(port: int) -> str:
-    """Toggle by writing to the daemon's port directly: instant, needs only bash."""
-    return f"bash -c 'echo toggle > /dev/tcp/127.0.0.1/{port}'"
+def toggle_command(port: int, command: str = "toggle") -> str:
+    """Send a command by writing to the daemon's port directly: instant, needs only bash."""
+    return f"bash -c 'echo {command} > /dev/tcp/127.0.0.1/{port}'"
 
 
 def with_binding(current: str, path: str) -> str | None:
@@ -113,13 +119,16 @@ def _setup_gnome_shortcut(port: int) -> None:
     if shutil.which("gsettings") is None:
         return  # not GNOME: the user binds `jargon toggle` themselves
 
-    updated = with_binding(_gsettings("get", GNOME_SCHEMA, "custom-keybindings"), GNOME_PATH)
-    if updated:
-        _gsettings("set", GNOME_SCHEMA, "custom-keybindings", updated)
-    _gsettings("set", GNOME_KEY, "name", "Jargon dictation")
-    _gsettings("set", GNOME_KEY, "command", toggle_command(port))
-    if _gsettings("get", GNOME_KEY, "binding") in ("''", ""):  # keep a shortcut the user changed
-        _gsettings("set", GNOME_KEY, "binding", GNOME_BINDING)
+    for folder, name, command, binding in GNOME_SHORTCUTS:
+        path = f"{GNOME_FOLDER}{folder}/"
+        key = f"{GNOME_SCHEMA}.custom-keybinding:{path}"
+        updated = with_binding(_gsettings("get", GNOME_SCHEMA, "custom-keybindings"), path)
+        if updated:
+            _gsettings("set", GNOME_SCHEMA, "custom-keybindings", updated)
+        _gsettings("set", key, "name", name)
+        _gsettings("set", key, "command", toggle_command(port, command))
+        if _gsettings("get", key, "binding") in ("''", ""):  # keep a shortcut the user changed
+            _gsettings("set", key, "binding", binding)
 
 
 # macOS

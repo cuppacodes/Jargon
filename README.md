@@ -69,6 +69,7 @@ from the next dictation.
 |---|---|---|
 | **Type for me** | off | Types the text where your cursor is instead of copying it. macOS needs an extra permission for this (below); Linux needs [ydotool](#typing-directly-on-linux-optional). Without them, text is still copied. |
 | **Type as I pause** | off | Types each phrase when you pause; [may be less accurate](#phrase-by-phrase-optional). Greyed out unless **Type for me** is on. |
+| **Keep recent dictations** | off | Keeps your last 10 dictations in memory (never on disk) under **Recent** in the menu; choosing one copies it. **Ctrl+Alt+H** (**Ctrl+Option+H** on macOS) delivers the latest again, the way a new dictation would be. Turning it off forgets them. |
 | **Start at login** | on | Opens Jargon when you log in to your computer. |
 
 **macOS permissions.** macOS asks for the **microphone** the first time you dictate. The
@@ -138,7 +139,7 @@ services.jargon.settings = { output = "clipboard"; };
 
 The model is pinned by hash in [`nix/models.nix`](nix/models.nix); no `jargon download`
 needed. Bind the shortcut yourself in *Settings → Keyboard → Custom Shortcuts* with the
-command `jargon toggle`.
+command `jargon toggle` (and `jargon again` for the latest dictation again).
 
 ### Windows
 
@@ -196,6 +197,8 @@ port = 47811                # local port between `jargon toggle` and the daemon
 input_device = ""           # microphone name; empty = system default
 sounds = true               # start/stop/error beeps
 hotkey = "<ctrl>+<alt>+j"   # Windows/macOS (<alt> is Option); Linux uses a GNOME shortcut
+history = false             # keep the last 10 dictations in memory, under Recent
+history_hotkey = "<ctrl>+<alt>+h"  # the latest dictation again; Linux: `jargon again`
 ```
 
 After changing settings, restart the daemon
@@ -257,6 +260,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `hotkey_macos.py` | macOS's own hotkey service |
 | `config.py` | Config file and paths |
 | `settings.py` | The on/off settings every menu shows |
+| `history.py` | Recent dictations, in memory only |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
 | `tray_windows.py` | Windows system-tray icon |

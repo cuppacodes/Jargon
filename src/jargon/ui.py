@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from PIL import Image, ImageDraw
 
 from jargon.config import IS_MACOS
@@ -22,6 +24,16 @@ ASK_TEXT = f"Type modifiers and a key joined by +, e.g. {example()}."
 SAVE, CANCEL = "Save", "Cancel"
 REJECTED = "That shortcut didn't work"
 RUNNING = "Jargon is running"
+RECENT = "Recent"
+RECENT_LENGTH = 40  # characters of each dictation shown in the Recent menu
+
+
+def recent_label(when: datetime, text: str) -> str:
+    """'09:41  The first forty characters of what was said…'."""
+    short = " ".join(text.split())
+    if len(short) > RECENT_LENGTH:
+        short = short[:RECENT_LENGTH].rstrip() + "…"
+    return f"{when:%H:%M}  {short}"
 
 
 def status(state: State, result: str, shortcut: str) -> str:

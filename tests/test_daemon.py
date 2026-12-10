@@ -185,10 +185,10 @@ def test_state_changes_are_reported():
 PAUSE = np.zeros(SAMPLE_RATE, dtype=np.float32)
 
 
-def phrase_harness():
+def phrase_harness(**options):
     recorder = FakeRecorder(audio=np.concatenate([SPEECH, PAUSE]), live=[SPEECH, PAUSE])
     transcriber = FakeTranscriber(text=["first phrase", "second phrase"])
-    return Harness(recorder, transcriber, phrase_mode=True)
+    return Harness(recorder, transcriber, phrase_mode=True, **options)
 
 
 def test_phrase_mode_outputs_each_phrase_while_recording():
@@ -297,3 +297,23 @@ def test_a_faint_piece_is_carried_into_the_next_one():
     h.run_background()
     assert heard == [faint.size]
     assert h.typed == ["far away"]
+
+
+def test_each_dictation_is_reported_once_whole():
+    reported = []
+    h = Harness(on_dictation=reported.append)
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    assert reported == ["hello world"]
+
+
+def test_phrases_are_reported_as_one_dictation():
+    reported = []
+    h = phrase_harness(on_dictation=reported.append)
+    h.daemon.toggle()
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()
+    h.run_background()
+    assert reported == ["first phrase second phrase"]

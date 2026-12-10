@@ -54,6 +54,8 @@ class Config:
     phrase_mode: bool = False  # type each phrase when you pause; needs output = "type"
     start_at_login: bool = True  # the packaged app only
     hotkey: str = "<ctrl>+<alt>+j"  # Windows/macOS; on Linux bind `jargon toggle` in GNOME.
+    history: bool = False  # keep the last 10 dictations in memory, for the Recent menu
+    history_hotkey: str = "<ctrl>+<alt>+h"  # delivers the latest dictation again
 
     @property
     def types(self) -> bool:

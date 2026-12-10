@@ -40,29 +40,45 @@ carbon.RegisterEventHotKey.argtypes = [
 ]  # fmt: skip
 carbon.UnregisterEventHotKey.argtypes = [c_void_p]
 carbon.RemoveEventHandler.argtypes = [c_void_p]
+carbon.GetEventParameter.argtypes = [
+    c_void_p, c_uint32, c_uint32, c_void_p, ctypes.c_ulong, c_void_p, c_void_p,
+]  # fmt: skip
+DIRECT_OBJECT, HOTKEY_ID_TYPE = int.from_bytes(b"----"), int.from_bytes(b"hkid")
+SIGNATURE = int.from_bytes(b"jrgn")
 
 
-def listen(hotkey: str, callback: Callable[[], None]) -> Callable[[], None]:
-    """Call `callback` in a new thread on each press. Returns a function to stop."""
+def listen(hotkeys: dict[str, Callable[[], None]]) -> Callable[[], None]:
+    """Call each hotkey's function in a new thread on each press. Returns a function to stop."""
+    callbacks = list(hotkeys.values())
 
     @_Handler
-    def pressed(_call: int, _event: int, _data: int) -> int:
-        # Opening the microphone takes a moment; don't hold up the menu meanwhile.
-        threading.Thread(target=callback, daemon=True).start()
+    def pressed(_call: int, event: int, _data: int) -> int:
+        which = _HotKeyID()
+        carbon.GetEventParameter(
+            event, DIRECT_OBJECT, HOTKEY_ID_TYPE, None, ctypes.sizeof(which), None, byref(which)
+        )
+        if 0 < which.id <= len(callbacks):
+            # Opening the microphone takes a moment; don't hold up the menu meanwhile.
+            threading.Thread(target=callbacks[which.id - 1], daemon=True).start()
         return 0
 
     target = carbon.GetApplicationEventTarget()
     event = _EventType(KEYBOARD_CLASS, HOTKEY_PRESSED)
-    handler, registration = c_void_p(), c_void_p()
+    handler = c_void_p()
     carbon.InstallEventHandler(target, pressed, 1, byref(event), None, byref(handler))
-    key, modifiers = codes(hotkey)
-    name = _HotKeyID(int.from_bytes(b"jrgn"), 1)
-    error = carbon.RegisterEventHotKey(key, modifiers, name, target, 0, byref(registration))
-    if error:
-        log.error("macOS refused the hotkey %s (error %d)", hotkey, error)
+    registrations = []
+    for number, hotkey in enumerate(hotkeys, start=1):
+        key, modifiers = codes(hotkey)
+        registration = c_void_p()
+        name = _HotKeyID(SIGNATURE, number)
+        error = carbon.RegisterEventHotKey(key, modifiers, name, target, 0, byref(registration))
+        if error:
+            log.error("macOS refused the hotkey %s (error %d)", hotkey, error)
+        else:
+            registrations.append(registration)
 
     def stop(_keep_alive: object = pressed) -> None:
-        if registration:
+        for registration in registrations:
             carbon.UnregisterEventHotKey(registration)
         carbon.RemoveEventHandler(handler)
 

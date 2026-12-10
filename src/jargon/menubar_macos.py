@@ -43,6 +43,9 @@ class _Actions(NSObject):
     def setting_(self, sender: object) -> None:
         type(self).menubar.flip(KEYS[sender.tag()])
 
+    def recent_(self, sender: object) -> None:
+        type(self).menubar.copy_recent(sender.tag())
+
     def changeShortcut_(self, _sender: object) -> None:
         type(self).menubar.ask_for_shortcut()
 
@@ -60,7 +63,11 @@ class MenuBar:
         on_toggle: Callable[[], None],
         on_change_hotkey: Callable[[str], None],
         settings: Settings,
+        on_copy: Callable[[str], None] = lambda text: None,
     ) -> None:
+        """on_copy: copies a dictation chosen from the Recent menu to the clipboard."""
+        self._on_copy = on_copy
+        self._recent: list = []
         self.on_toggle = on_toggle
         self._on_change_hotkey = on_change_hotkey
         self._settings = settings
@@ -82,6 +89,11 @@ class MenuBar:
         self._status.setEnabled_(False)
         self._toggle = self._add(menu, "", "toggle:")
         menu.addItem_(NSMenuItem.separatorItem())
+        self._recent_item = self._add(menu, ui.RECENT, None)
+        self._recent_menu = NSMenu.alloc().init()
+        self._recent_menu.setAutoenablesItems_(False)
+        self._recent_item.setSubmenu_(self._recent_menu)
+        menu.addItem_(NSMenuItem.separatorItem())
         self._setting_items = {key: self._add(menu, LABELS[key], "setting:") for key in KEYS}
         for tag, item in enumerate(self._setting_items.values()):
             item.setTag_(tag)
@@ -91,6 +103,7 @@ class MenuBar:
         menu.addItem_(NSMenuItem.separatorItem())
         self._add(menu, ui.QUIT, "quit:", "q")
         self._item.setMenu_(menu)
+        self._set_recent([])
         self._refresh()
 
     # Called from any thread.
@@ -100,6 +113,10 @@ class MenuBar:
 
     def show_result(self, how: str) -> None:
         AppHelper.callAfter(self._set, result=ui.RESULTS.get(how, ""))
+
+    def show_history(self, entries: list) -> None:
+        """entries: (time, text) pairs, newest first."""
+        AppHelper.callAfter(self._set_recent, list(entries))
 
     def run(self) -> None:
         """Run the macOS event loop on the main thread until Quit."""
@@ -113,6 +130,17 @@ class MenuBar:
         self._refresh()
         if key == AUTO_TYPE and self._settings.is_on(key):
             self.explain_permissions()
+
+    def copy_recent(self, index: int) -> None:
+        if 0 <= index < len(self._recent):
+            self._on_copy(self._recent[index][1])
+
+    def _set_recent(self, entries: list) -> None:
+        self._recent = entries
+        self._recent_menu.removeAllItems()
+        for index, (when, text) in enumerate(entries):
+            self._add(self._recent_menu, ui.recent_label(when, text), "recent:").setTag_(index)
+        self._recent_item.setEnabled_(bool(entries))
 
     def ask_for_shortcut(self) -> None:
         field = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 240, 24))

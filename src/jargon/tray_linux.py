@@ -29,8 +29,9 @@ MENU_PATH = "/MenuBar"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 
 # Menu entry ids.
-STATUS_LINE, TOGGLE, LINE_1, LINE_2, CHANGE_SHORTCUT, LINE_3, QUIT = range(1, 8)
+STATUS_LINE, TOGGLE, LINE_1, LINE_2, CHANGE_SHORTCUT, LINE_3, QUIT, RECENT, LINE_0 = range(1, 10)
 SETTINGS = dict(enumerate(KEYS, start=10))
+FIRST_RECENT = 100  # the Recent submenu's entries: 100, 101, ...
 
 
 def pixmap(colour: str, size: int) -> list:
@@ -48,8 +49,15 @@ class Tray:
         on_toggle: Callable[[], None],
         on_change_hotkey: Callable[[str], None],
         settings: Settings,
+        on_copy: Callable[[str], None] = lambda text: None,
     ) -> None:
-        """hotkey: reads the current one, e.g. '<ctrl>+<alt>+j' (GNOME may change it any time)."""
+        """hotkey: reads the current one, e.g. '<ctrl>+<alt>+j' (GNOME may change it any time).
+
+        on_copy: copies a dictation chosen from the Recent menu to the clipboard.
+        """
+        self._on_copy = on_copy
+        self._recent: list = []
+        self._revision = 1
         self._read_hotkey = hotkey
         self._hotkey = hotkey()
         self._on_toggle = on_toggle
@@ -69,6 +77,10 @@ class Tray:
 
     def show_result(self, how: str) -> None:
         self._loop.call_soon_threadsafe(self._set_result, ui.RESULTS.get(how, ""))
+
+    def show_history(self, entries: list) -> None:
+        """entries: (time, text) pairs, newest first."""
+        self._loop.call_soon_threadsafe(self._set_recent, list(entries))
 
     def run(self) -> None:
         """Show the icon and block until Quit."""
@@ -121,6 +133,11 @@ class Tray:
         self._result = result
         self._refresh_menu()
 
+    def _set_recent(self, entries: list) -> None:
+        self._recent = entries
+        self._revision += 1
+        self._emit(MENU_PATH, MENU, "LayoutUpdated", "ui", [self._revision, 0])
+
     def _refresh_menu(self) -> None:
         entries = [[i, props] for i, props in self._entries().items()]
         self._emit(MENU_PATH, MENU, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)", [entries, []])
@@ -147,6 +164,13 @@ class Tray:
         return {
             STATUS_LINE: entry(ui.status(self._state, self._result, shortcut), enabled=False),
             TOGGLE: entry(toggle, self._state is not State.TRANSCRIBING),
+            LINE_0: line,
+            RECENT: entry(ui.RECENT, bool(self._recent))
+            | {"children-display": Variant("s", "submenu")},
+            **{
+                FIRST_RECENT + n: entry(ui.recent_label(when, text))
+                for n, (when, text) in enumerate(self._recent)
+            },
             LINE_1: line,
             **{i: checkbox(key) for i, key in SETTINGS.items()},
             LINE_2: line,
@@ -201,11 +225,17 @@ class Tray:
         entries = self._entries()
         match msg.member:
             case "GetLayout":
-                children = [Variant("(ia{sv}av)", [i, p, []]) for i, p in entries.items()]
-                root = [0, {"children-display": Variant("s", "submenu")}, children]
-                if msg.body[0] in entries:
-                    root = [msg.body[0], entries[msg.body[0]], []]
-                return Message.new_method_return(msg, "u(ia{sv}av)", [1, root])
+
+                def node(i: int) -> list:
+                    kids = [Variant("(ia{sv}av)", node(k)) for k in self._children(i, entries)]
+                    return [
+                        i,
+                        entries[i] if i else {"children-display": Variant("s", "submenu")},
+                        kids,
+                    ]
+
+                parent = msg.body[0] if msg.body[0] in entries else 0
+                return Message.new_method_return(msg, "u(ia{sv}av)", [self._revision, node(parent)])
             case "GetGroupProperties":
                 wanted = msg.body[0] or entries
                 found = [[i, entries[i]] for i in wanted if i in entries]
@@ -225,6 +255,14 @@ class Tray:
                 return Message.new_method_return(msg, "ai", [[]])
         return None
 
+    @staticmethod
+    def _children(parent: int, entries: dict) -> list[int]:
+        if parent == RECENT:
+            return [i for i in entries if i >= FIRST_RECENT]
+        if parent == 0:
+            return [i for i in entries if i < FIRST_RECENT]
+        return []
+
     def _update_shortcut(self) -> None:
         hotkey = self._read_hotkey()
         if hotkey != self._hotkey:
@@ -241,6 +279,9 @@ class Tray:
             self._refresh_menu()
             if key == AUTO_TYPE and self._settings.is_on(key):
                 self._loop.run_in_executor(None, notify_linux.explain_typing)
+        elif 0 <= entry_id - FIRST_RECENT < len(self._recent):
+            text = self._recent[entry_id - FIRST_RECENT][1]
+            self._loop.run_in_executor(None, self._on_copy, text)
         elif entry_id == CHANGE_SHORTCUT:
             self._loop.run_in_executor(None, self.ask_for_shortcut)
         elif entry_id == QUIT:

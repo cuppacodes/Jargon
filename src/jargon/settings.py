@@ -10,10 +10,16 @@ from jargon import config as cfg
 
 log = logging.getLogger(__name__)
 
-AUTO_TYPE, PHRASE_MODE, START_AT_LOGIN = KEYS = ("auto_type", "phrase_mode", "start_at_login")
+AUTO_TYPE, PHRASE_MODE, HISTORY, START_AT_LOGIN = KEYS = (
+    "auto_type",
+    "phrase_mode",
+    "history",
+    "start_at_login",
+)
 LABELS = {
     AUTO_TYPE: "Type for me",
     PHRASE_MODE: "Type as I pause (may be less accurate)",
+    HISTORY: "Keep recent dictations",
     START_AT_LOGIN: "Start at login",
 }
 
@@ -21,7 +27,7 @@ LABELS = {
 @dataclass
 class Settings:
     config: cfg.Config
-    apply_output: Callable[[cfg.Config], None]  # how the next dictation is delivered
+    apply: Callable[[cfg.Config], None]  # how the next dictation is delivered, and history
     set_start_at_login: Callable[[bool], None]  # raises if the system refuses
     save: Callable[[dict[str, str | int | bool]], None] = cfg.save
 
@@ -30,6 +36,7 @@ class Settings:
         return {
             AUTO_TYPE: config.types,
             PHRASE_MODE: config.types_phrases,
+            HISTORY: config.history,
             START_AT_LOGIN: config.start_at_login,
         }[key]
 
@@ -49,5 +56,5 @@ class Settings:
         change = {"output": "type" if on else "clipboard"} if key == AUTO_TYPE else {key: on}
         self.config = replace(self.config, **change)
         if key != START_AT_LOGIN:
-            self.apply_output(self.config)
+            self.apply(self.config)
         self.save(change)
