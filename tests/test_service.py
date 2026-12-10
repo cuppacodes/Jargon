@@ -80,9 +80,9 @@ def test_vocabulary_is_read_for_each_recording(monkeypatch, tmp_path):
     from jargon import pipeline
 
     monkeypatch.setattr(pipeline, "vocabulary_file", lambda: tmp_path / "vocabulary.txt")
-    assert pipeline.build()("deploy on kubernetis") == "deploy on kubernetis"
+    assert pipeline.build().each_piece("deploy on kubernetis") == "deploy on kubernetis"
     (tmp_path / "vocabulary.txt").write_text("Kubernetes\n")
-    assert pipeline.build()("deploy on kubernetis") == "deploy on Kubernetes"
+    assert pipeline.build().each_piece("deploy on kubernetis") == "deploy on Kubernetes"
 
 
 def test_note_dictation_saves_opens_and_reports(service, monkeypatch, tmp_path):
@@ -146,8 +146,8 @@ def test_styles_apply_to_the_recordings_text(monkeypatch, tmp_path):
     (tmp_path / "styles.toml").write_text(
         "[default]\nremove_fillers = true\n[shout]\nhotkey = 'ctrl+alt+s'\nlowercase = true\n"
     )
-    assert pipeline.build(Job())("Um, Hello There.") == "Hello There."
-    assert pipeline.build(Job(style="shout"))("Um, Hello There.") == "um, hello there."
+    assert pipeline.build(Job()).each_piece("Um, Hello There.") == "Hello There."
+    assert pipeline.build(Job(style="shout")).each_piece("Um, Hello There.") == "um, hello there."
 
 
 def test_style_hotkeys_follow_the_file(service, monkeypatch, tmp_path):
@@ -197,9 +197,9 @@ def test_instructions_need_the_rewriter(monkeypatch, tmp_path):
         "[formal]\nfull_stop = true\ninstruction = 'Be formal.'\n"
     )
     without = pipeline.build(Job(style="formal"))
-    assert without("hi") == "hi." and not hasattr(without, "finish")
+    assert without.each_piece("hi") == "hi." and without.at_end is None
     rewrite = pipeline.build(Job(style="formal"), lambda how, text: f"[{how}] {text}")
-    assert rewrite.finish(rewrite("hi")) == "[Be formal.] hi."
+    assert rewrite.at_end(rewrite.each_piece("hi")) == "[Be formal.] hi."
 
 
 def _style(monkeypatch, tmp_path, toml):
@@ -218,7 +218,7 @@ def test_rewrite_then_translate_once_at_the_end(monkeypatch, tmp_path):
     steps = pipeline.build(
         Job(style="fr"), lambda how, text: f"{text} ({how})", lambda text, to: f"[{to}] {text}"
     )
-    assert steps.finish(steps("hi")) == "[fr] hi (Be formal.)"
+    assert steps.at_end(steps.each_piece("hi")) == "[fr] hi (Be formal.)"
 
 
 def test_missing_models_are_named(monkeypatch, tmp_path):
@@ -228,7 +228,7 @@ def test_missing_models_are_named(monkeypatch, tmp_path):
     _style(monkeypatch, tmp_path, "[fr]\ninstruction = 'Be formal.'\ntranslate = 'fr'\n")
     missing = []
     steps = pipeline.build(Job(style="fr"), missing=missing.append)
-    assert missing == ["rewriter", "translator"] and not hasattr(steps, "finish")
+    assert missing == ["rewriter", "translator"] and steps.at_end is None
 
 
 def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypatch, tmp_path):
@@ -240,8 +240,8 @@ def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypa
     shown = []
     service.on_output = shown.append
     for _ in range(2):
-        service._text_steps(Job(style="formal"))
-        service.output("hello")
+        service.plan_for(Job(style="formal"))
+        service.normal.deliver("hello")
     assert shown == [ui.NEEDS["rewriter"], "copied"]
 
 
@@ -344,3 +344,32 @@ def test_progress_counts_what_is_on_disk(tmp_path):
     assert optional.progress(model) == 42
     (tmp_path / "m" / "done").write_bytes(b"x" * 2000)
     assert optional.progress(model) == 99
+
+
+def test_plans_follow_the_job_and_the_menu(service, monkeypatch, tmp_path):
+    from jargon import rewriter
+    from jargon.daemon import NOTE, Job
+
+    _style(
+        monkeypatch, tmp_path, "[tidy]\nfull_stop = true\n[formal]\ninstruction = 'Be formal.'\n"
+    )
+    monkeypatch.setattr(rewriter, "installed", lambda: True)
+    service.apply(Config(output="type", phrase_mode=True))
+    assert service.plan_for(Job(style="tidy")).by_phrase  # rules work on each phrase
+    assert not service.plan_for(Job(style="formal")).by_phrase  # the rewriter needs it all
+    note = service.plan_for(NOTE)
+    assert note.deliver == service._save_note and not note.by_phrase
+    service.apply(Config(output="type", phrase_mode=False))
+    assert not service.plan_for(Job(style="tidy")).by_phrase
+
+
+def test_a_broken_vocabulary_file_gives_plain_text(service, monkeypatch, tmp_path):
+    from jargon import pipeline
+    from jargon.daemon import Job
+
+    def broken(*args):
+        raise ValueError("bad file")
+
+    monkeypatch.setattr(pipeline, "build", broken)
+    plan = service.plan_for(Job())
+    assert plan.steps.each_piece("hello") == "hello" and plan.steps.at_end is None

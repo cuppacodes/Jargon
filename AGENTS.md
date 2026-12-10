@@ -78,7 +78,7 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   if the sound is very close) and the consonant skeleton both match, never for common English
   words, and a two-word run only when it fits better than either word alone. It changed none
   of 73 ordinary sentences with a 40-word tech list. Files are reread when a recording starts.
-- **Notes are files.** A note dictation (`Job(destination="note")`, fixed when the recording
+- **Notes are files.** A note dictation (`Job(note=True)`, fixed when the recording
   starts) is written once to a dated `.md` in Documents/Jargon Notes and opened with the
   default editor, on all three systems (no Apple Notes, so no new macOS permission). It
   ignores phrase mode and goes into history like any other dictation.

@@ -8,9 +8,13 @@ import logging
 import sys
 import time
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from jargon import config as cfg
 from jargon import ipc
+
+if TYPE_CHECKING:
+    from jargon.daemon import Job, Plan
 
 log = logging.getLogger("jargon")
 
@@ -178,7 +182,7 @@ class _Service:
 
     def __init__(self, config: cfg.Config) -> None:
         from jargon.audio import Recorder
-        from jargon.daemon import Daemon
+        from jargon.daemon import Daemon, Plan
         from jargon.feedback import Feedback
         from jargon.history import History
         from jargon.rewriter import Rewriter
@@ -204,19 +208,18 @@ class _Service:
         self._told: set[str] = set()  # what is missing, already said once
         self._notice = ""  # shown in place of the next result
         self.feedback = Feedback(config.sounds)
-        self.output = self._output(config)
+        # Where dictations go and whether by phrase, as set in the menu. Replaced whole, so a
+        # recording starting meanwhile sees the old settings or the new, never half of each.
+        self.normal = Plan(self._output(config), by_phrase=config.types_phrases)
         self.daemon = Daemon(
             recorder=Recorder(config.input_device),
             transcriber=Transcriber(config.model_path, config.threads),
-            output=self.output,
             feedback=self.feedback,
+            plan_for=self.plan_for,
             max_record_seconds=config.max_record_seconds,
-            phrase_mode=config.types_phrases,
             idle_unload_seconds=config.idle_unload_minutes * 60,
-            on_state_change=lambda state: self.on_state_change(state, self.daemon.job.style),
+            on_state_change=lambda state, job: self.on_state_change(state, job.style),
             on_dictation=self._remember,
-            text_steps=self._text_steps,
-            save_note=self._save_note,
         )
         try:
             self.server = ipc.Server(config.port, self._handle)
@@ -227,8 +230,9 @@ class _Service:
 
     def apply(self, config: cfg.Config) -> None:
         """Settings changed in the menu: output takes effect from the next dictation."""
-        self.output = self._output(config)
-        self.daemon.set_output(self.output, config.types_phrases)
+        from jargon.daemon import Plan
+
+        self.normal = Plan(self._output(config), by_phrase=config.types_phrases)
         if config.history != self.history.on:
             self.history.turn(config.history)
             self.on_history(self.history.entries())
@@ -293,15 +297,28 @@ class _Service:
         self._report("note")
         return "note"
 
-    def _text_steps(self, job: object) -> Callable[[str], str]:
-        from jargon import pipeline, rewriter, translator
+    def plan_for(self, job: Job) -> Plan:
+        """How a recording's text is handled. A note is written once, at the end; so is text
+        the rewriter or translator works on, as they need all of it."""
+        from dataclasses import replace
 
-        return pipeline.build(
-            job,
-            self.rewriter.rewrite if rewriter.installed() else None,
-            self.translator.translate if translator.installed() else None,
-            self._missing,
-        )
+        from jargon import pipeline, rewriter, translator
+        from jargon.daemon import Plan
+
+        try:
+            steps = pipeline.build(
+                job,
+                self.rewriter.rewrite if rewriter.installed() else None,
+                self.translator.translate if translator.installed() else None,
+                self._missing,
+            )
+        except Exception:
+            log.exception("Could not read the vocabulary or styles; using plain text")
+            steps = pipeline.Steps()
+        if job.note:
+            return Plan(self._save_note, steps)
+        by_phrase = self.normal.by_phrase and steps.at_end is None
+        return replace(self.normal, steps=steps, by_phrase=by_phrase)
 
     def _missing(self, what: str) -> None:
         """A style needs a model that isn't downloaded: say so once, after the dictation."""
@@ -386,7 +403,7 @@ class _Service:
             self.feedback.error()
             return
         try:
-            self.output(latest)
+            self.normal.deliver(latest)
         except Exception:
             log.exception("Output failed")
             self.feedback.error()

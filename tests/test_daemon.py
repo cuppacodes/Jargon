@@ -1,7 +1,10 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
-from jargon.daemon import Daemon, State
+from jargon.daemon import Daemon, Plan, State
+from jargon.pipeline import Steps
 from jargon.trim import SAMPLE_RATE
 
 SPEECH = (0.5 * np.sin(np.arange(SAMPLE_RATE) / 5)).astype(np.float32)
@@ -66,19 +69,28 @@ class FakeFeedback:
 
 
 class Harness:
-    """A daemon whose background work is queued, so tests control when it runs."""
+    """A daemon whose background work is queued, so tests control when it runs.
 
-    def __init__(self, recorder=None, transcriber=None, **options):
+    Each recording follows self.plan (typed, as it is, at the end), or steps_for(job) on it."""
+
+    def __init__(
+        self, recorder=None, transcriber=None, phrase_mode=False, steps_for=None, **options
+    ):
         self.recorder = recorder or FakeRecorder()
         self.transcriber = transcriber or FakeTranscriber()
         self.feedback = FakeFeedback()
         self.typed = []
         self.pending = []
+        self.plan = Plan(self.typed.append, by_phrase=phrase_mode)
+
+        def plan_for(job):
+            return replace(self.plan, steps=steps_for(job)) if steps_for else self.plan
+
         self.daemon = Daemon(
             self.recorder,
             self.transcriber,
-            self.typed.append,
             self.feedback,
+            options.pop("plan_for", plan_for),
             max_record_seconds=3600,
             idle_unload_seconds=0,
             run_in_background=self.pending.append,
@@ -175,7 +187,7 @@ def test_stale_auto_stop_does_not_end_a_new_recording(h):
 def test_state_changes_are_reported():
     seen = []
     h = Harness()
-    h.daemon._on_state_change = seen.append
+    h.daemon._on_state_change = lambda state, job: seen.append(state)
     h.daemon.toggle()
     h.daemon.toggle()
     h.run_background()
@@ -226,7 +238,7 @@ def test_transcription_error_still_outputs_other_phrases():
 
 def test_phrase_mode_can_be_switched_on_for_the_next_recording():
     h = phrase_harness()
-    h.daemon.set_output(h.typed.append, phrase_mode=False)
+    h.plan = Plan(h.typed.append)
     h.daemon.toggle()
     h.daemon.toggle()
     h.run_background()
@@ -238,7 +250,7 @@ def test_switching_phrase_mode_off_mid_recording_does_not_repeat_text():
     h.daemon.toggle()
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()
-    h.daemon.set_output(h.typed.append, phrase_mode=False)
+    h.plan = Plan(h.typed.append)
     h.daemon.toggle()
     h.run_background()
     assert h.typed == ["first phrase", "second phrase"]
@@ -251,7 +263,7 @@ def test_switching_phrase_mode_off_between_phrases_does_not_repeat_text():
     def switch_off_after_first(audio):
         text = transcribe(audio)
         if h.transcriber.calls == 2:  # the first phrase is already typed
-            h.daemon.set_output(h.typed.append, phrase_mode=False)
+            h.plan = Plan(h.typed.append)
         return text
 
     h.transcriber.transcribe = switch_off_after_first
@@ -268,7 +280,7 @@ def test_switching_to_the_clipboard_mid_recording_waits_for_the_next_one():
     h.daemon.toggle()
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()
-    h.daemon.set_output(copied.append, phrase_mode=False)
+    h.plan = Plan(copied.append)
     h.daemon.toggle()
     h.run_background()
     assert (h.typed, copied) == (["first phrase", "second phrase"], [])
@@ -276,7 +288,7 @@ def test_switching_to_the_clipboard_mid_recording_waits_for_the_next_one():
 
 def test_phrases_are_copied_together_when_typing_is_not_possible():
     h, clipboard = phrase_harness(), []
-    h.daemon.set_output(lambda text: clipboard.append(text) or "copied", phrase_mode=True)
+    h.plan = Plan(lambda text: clipboard.append(text) or "copied", by_phrase=True)
     h.daemon.toggle()
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()
@@ -319,15 +331,15 @@ def test_phrases_are_reported_as_one_dictation():
     assert reported == ["first phrase second phrase"]
 
 
-def test_text_steps_are_made_fresh_for_each_recording():
+def test_a_plan_is_made_for_each_recording():
     made = []
 
     def steps(job):
         made.append(len(made))
         n = len(made)
-        return lambda text: f"{text} ({n})"
+        return Steps(lambda text: f"{text} ({n})")
 
-    h = Harness(text_steps=steps)
+    h = Harness(steps_for=steps)
     for _ in range(2):
         h.daemon.toggle()
         h.daemon.toggle()
@@ -335,8 +347,8 @@ def test_text_steps_are_made_fresh_for_each_recording():
     assert h.typed == ["hello world (1)", "hello world (2)"]
 
 
-def test_text_steps_apply_to_each_phrase():
-    h = phrase_harness(text_steps=lambda job: str.upper)
+def test_steps_apply_to_each_phrase():
+    h = phrase_harness(steps_for=lambda job: Steps(str.upper))
     h.daemon.toggle()
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()
@@ -345,39 +357,27 @@ def test_text_steps_apply_to_each_phrase():
     assert h.typed == ["FIRST PHRASE", "SECOND PHRASE"]
 
 
-def test_a_broken_vocabulary_file_gives_plain_text():
+def test_no_plan_means_no_recording():
     def broken(job):
-        raise ValueError("bad file")
+        raise ValueError("bad")
 
-    h = Harness(text_steps=broken)
+    h = Harness(plan_for=broken)
     h.daemon.toggle()
-    h.daemon.toggle()
-    h.run_background()
-    assert h.typed == ["hello world"]
+    assert h.daemon.state is State.IDLE and not h.recorder.recording
+    assert h.feedback.events == ["error"]
 
 
-def test_a_note_dictation_goes_to_a_new_note_once():
-    from jargon.daemon import NOTE
-
-    notes = []
-    h = phrase_harness(save_note=lambda text: notes.append(text) or "note")
-    h.daemon.toggle(NOTE)
-    h.daemon._poll_phrases()
-    h.daemon._poll_phrases()
-    h.daemon.toggle()  # any toggle stops it; the job from the start applies
-    h.run_background()
-    assert notes == ["first phrase second phrase"] and h.typed == []
-    assert h.feedback.events[-1] == "done"
-
-
-def test_text_steps_know_the_job():
+def test_the_plan_is_kept_until_the_recording_ends():
     from jargon.daemon import NOTE
 
     jobs = []
-    h = Harness(text_steps=lambda job: jobs.append(job) or (lambda text: text), save_note=print)
+    h = phrase_harness(steps_for=lambda job: jobs.append(job) or Steps())
     h.daemon.toggle(NOTE)
-    h.daemon.toggle()
-    assert jobs == [NOTE]
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()  # any toggle stops it; the plan from the start applies
+    h.run_background()
+    assert jobs == [NOTE] and h.typed == ["first phrase", "second phrase"]
 
 
 def test_the_recordings_style_is_known_while_recording():
@@ -385,7 +385,7 @@ def test_the_recordings_style_is_known_while_recording():
 
     seen = []
     h = Harness()
-    h.daemon._on_state_change = lambda state: seen.append((state.value, h.daemon.job.style))
+    h.daemon._on_state_change = lambda state, job: seen.append((state.value, job.style))
     h.daemon.toggle(Job(style="email"))
     h.daemon.toggle(Job(style="other"))  # stopping keeps the recording's style
     assert seen[:2] == [("recording", "email"), ("transcribing", "email")]
@@ -395,7 +395,7 @@ def test_rule_styles_still_type_phrase_by_phrase():
     from jargon.daemon import Job
     from jargon.styles import Style
 
-    h = phrase_harness(text_steps=lambda job: Style(capitalise=True, full_stop=True).apply)
+    h = phrase_harness(steps_for=lambda job: Steps(Style(capitalise=True, full_stop=True).apply))
     h.daemon.toggle(Job(style="tidy"))
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()
@@ -404,19 +404,12 @@ def test_rule_styles_still_type_phrase_by_phrase():
     assert h.typed == ["First phrase.", "Second phrase."]
 
 
-def _rewriting(finish):
-    def steps(job):
-        f = lambda text: text  # noqa: E731
-        f.finish = finish
-        return f
-
-    return steps
-
-
-def test_an_instruction_rewrites_the_whole_text_once_even_in_phrase_mode():
+def test_the_end_step_gets_the_whole_text_once():
     rewrites, states = [], []
-    h = phrase_harness(text_steps=_rewriting(lambda text: rewrites.append(text) or text.upper()))
-    h.daemon._on_state_change = lambda state: states.append(state.value)
+    h = phrase_harness()
+    at_end = lambda text: rewrites.append(text) or text.upper()  # noqa: E731
+    h.plan = Plan(h.typed.append, Steps(at_end=at_end))
+    h.daemon._on_state_change = lambda state, job: states.append(state.value)
     h.daemon.toggle()
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()
@@ -431,7 +424,8 @@ def test_a_failed_rewrite_delivers_the_text_and_plays_the_error_sound():
     def broken(text):
         raise TimeoutError
 
-    h = Harness(text_steps=_rewriting(broken))
+    h = Harness()
+    h.plan = Plan(h.typed.append, Steps(at_end=broken))
     h.daemon.toggle()
     h.daemon.toggle()
     h.run_background()

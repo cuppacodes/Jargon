@@ -14,6 +14,7 @@ from typing import Protocol
 import numpy as np
 
 from jargon.output import Output
+from jargon.pipeline import Steps
 from jargon.trim import find_phrase_end, prepare
 
 log = logging.getLogger(__name__)
@@ -43,17 +44,27 @@ class Feedback(Protocol):
 
 @dataclass(frozen=True)
 class Job:
-    """What a recording is for, fixed when it starts.
+    """What a recording is for, chosen when it starts: a style from styles.toml, and whether
+    it goes to a new note."""
 
-    destination: "normal" (clipboard or typing, as set in the menu) or "note" (a new note file).
-    style: the name of the style in styles.toml.
+    style: str = "default"
+    note: bool = False
+
+
+NORMAL, NOTE = Job(), Job(note=True)
+
+
+@dataclass(frozen=True)
+class Plan:
+    """How a recording's text is handled, made for its Job when it starts.
+
+    deliver: puts the text where it goes; returns how ("typed", "copied" or "note").
+    by_phrase: deliver each phrase when the speaker pauses, not the whole text at the end.
     """
 
-    destination: str = "normal"
-    style: str = "default"
-
-
-NORMAL, NOTE = Job(), Job(destination="note")
+    deliver: Output
+    steps: Steps = Steps()
+    by_phrase: bool = False
 
 
 class State(enum.Enum):
@@ -72,36 +83,29 @@ class Daemon:
         self,
         recorder: Recorder,
         transcriber: Transcriber,
-        output: Output,
         feedback: Feedback,
+        plan_for: Callable[[Job], Plan],
         max_record_seconds: float = 120,
         idle_unload_seconds: float = 600,
         run_in_background: Callable[[Callable[[], None]], None] = _in_thread,
-        on_state_change: Callable[[State], None] = lambda state: None,
-        phrase_mode: bool = False,
+        on_state_change: Callable[[State, Job], None] = lambda state, job: None,
         on_dictation: Callable[[str], None] = lambda text: None,
-        text_steps: Callable[[Job], Callable[[str], str]] = lambda job: lambda text: text,
-        save_note: Output | None = None,
     ) -> None:
-        """phrase_mode: transcribe and output each phrase when the speaker pauses.
+        """plan_for: how a recording's text is handled, asked when it starts (so settings and
+        files changed meanwhile apply from the next one).
 
         on_dictation: called with the whole text of each dictation, once it is delivered.
-        text_steps: makes, when a recording starts, what to do to its text (e.g. vocabulary).
-        save_note: delivers a note dictation (to a new file); without it, notes go to output.
         """
         self._recorder = recorder
         self._transcriber = transcriber
-        self._output = output
         self._feedback = feedback
+        self._plan_for = plan_for
         self._max_record_seconds = max_record_seconds
         self._idle_unload_seconds = idle_unload_seconds
         self._background = run_in_background
         self._on_state_change = on_state_change
-        self.job = NORMAL  # the current or last recording's job
-        self._phrase_mode = phrase_mode
         self._on_dictation = on_dictation
-        self._text_steps = text_steps
-        self._save_note = save_note
+        self._job = NORMAL  # the current or last recording's
 
         self._lock = threading.Lock()
         self._state = State.IDLE
@@ -111,8 +115,7 @@ class Daemon:
         self._unsplit = np.zeros(0, dtype=np.float32)  # audio not yet queued as a phrase
         self._segments: queue.Queue[np.ndarray | None] = queue.Queue()
         self._worker_running = False
-        # Fixed for the length of a recording: where the text goes, and what is done to it.
-        self._recording_output = (output, phrase_mode, lambda text: text)
+        self._plan: Plan  # the current recording's, set when it starts
 
     @property
     def state(self) -> State:
@@ -128,11 +131,6 @@ class Daemon:
             else:
                 log.info("Still transcribing; toggle ignored")
 
-    def set_output(self, output: Output, phrase_mode: bool) -> None:
-        """Takes effect from the next recording."""
-        with self._lock:
-            self._output, self._phrase_mode = output, phrase_mode
-
     def shutdown(self) -> None:
         for timer in (self._max_timer, self._idle_timer):
             if timer:
@@ -143,13 +141,14 @@ class Daemon:
     def _start_recording(self, job: Job) -> None:
         try:
             self._transcriber.check()
+            plan = self._plan_for(job)
             self._recorder.start()
         except Exception:
             log.exception("Could not start recording")
             self._feedback.error()
             return
 
-        self.job = job
+        self._job = job
         self._set_state(State.RECORDING)
         self._recording_id += 1
         self._feedback.start()
@@ -159,16 +158,8 @@ class Daemon:
         self._background(self._preload)
         self._unsplit = np.zeros(0, dtype=np.float32)
         self._segments = queue.Queue()
-        try:
-            steps = self._text_steps(job)
-        except Exception:
-            log.exception("Could not read the vocabulary or styles; using plain text")
-            steps = lambda text: text  # noqa: E731
-        if job.destination == "note" and self._save_note:
-            self._recording_output = (self._save_note, False, steps)  # a note is written once
-        else:
-            self._recording_output = (self._output, self._phrase_mode, steps)
-        if self._recording_output[1]:
+        self._plan = plan
+        if plan.by_phrase:
             self._background(lambda rid=self._recording_id: self._watch_for_pauses(rid))
         self._max_timer = self._timer(self._max_record_seconds, self._auto_stop, self._recording_id)
 
@@ -194,10 +185,7 @@ class Daemon:
         self._segments.put(segment)
         if not self._worker_running:
             self._worker_running = True
-            output, by_phrase, steps = self._recording_output
-            self._background(
-                lambda q=self._segments: self._transcribe_all(q, output, by_phrase, steps)
-            )
+            self._background(lambda q=self._segments, p=self._plan: self._transcribe_all(q, p))
 
     def _auto_stop(self, recording_id: int) -> None:
         with self._lock:
@@ -221,20 +209,9 @@ class Daemon:
                     return
                 self._poll_phrases()
 
-    def _transcribe_all(
-        self,
-        segments: queue.Queue[np.ndarray | None],
-        output: Output,
-        by_phrase: bool,
-        steps: Callable[[str], str] = lambda text: text,
-    ) -> None:
-        """Transcribe queued audio in order until the end-of-dictation marker.
-
-        If `steps` has a `finish` (a style's instruction for the rewriter), the whole text goes
-        through it once at the end, so phrases are not delivered one by one.
-        """
-        finish: Callable[[str], str] | None = getattr(steps, "finish", None)
-        by_phrase = by_phrase and finish is None
+    def _transcribe_all(self, segments: queue.Queue[np.ndarray | None], plan: Plan) -> None:
+        """Transcribe queued audio in order until the end-of-dictation marker."""
+        output, by_phrase, steps = plan.deliver, plan.by_phrase, plan.steps
         texts: list[str] = []
         failed = False
         held = np.zeros(0, dtype=np.float32)  # audio too faint to be sure of, so far
@@ -248,7 +225,7 @@ class Daemon:
                 speech = prepare(audio, last)
                 held = audio if speech is None else np.zeros(0, dtype=np.float32)
                 text = self._transcriber.transcribe(speech) if speech is not None else ""
-                text = steps(text) if text else text
+                text = steps.each_piece(text) if text else text
                 if text:
                     texts.append(text)
                     if by_phrase and output(text) == "copied":
@@ -260,11 +237,11 @@ class Daemon:
                 failed = True
             if last:
                 break
-        if texts and finish:
+        if texts and steps.at_end:
             with self._lock:
                 self._set_state(State.REWRITING)
             try:
-                texts = [finish(" ".join(texts))]
+                texts = [steps.at_end(" ".join(texts))]
             except Exception:
                 log.exception("Rewriting failed; delivering the text as it was")
                 failed = True
@@ -294,7 +271,7 @@ class Daemon:
     def _set_state(self, state: State) -> None:
         self._state = state
         try:
-            self._on_state_change(state)
+            self._on_state_change(state, self._job)
         except Exception:
             log.exception("State listener failed")
 
