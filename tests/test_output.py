@@ -49,7 +49,7 @@ def test_macos_without_permission_falls_back_to_clipboard(monkeypatch):
     copied = []
     monkeypatch.setattr(output, "IS_LINUX", False)
     monkeypatch.setattr(output, "IS_MACOS", True)
-    monkeypatch.setattr(output, "_macos_may_type", lambda: False)
+    monkeypatch.setattr(output, "may_type", lambda: False)
     monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
     assert output.type_text("hello ") == "copied"
     assert copied == ["hello"]

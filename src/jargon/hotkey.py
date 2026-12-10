@@ -28,12 +28,17 @@ NAMED_KEYS = {"space", *(f"f{n}" for n in range(1, 13))}
 def listen(hotkey: str, callback: Callable[[], None], types: bool) -> Callable[[], None]:
     """Start calling `callback` whenever `hotkey` is pressed. Returns a function to stop.
 
-    types: whether Jargon will also type, which needs one more permission on macOS.
+    types: whether Jargon will also type, which needs a permission on macOS.
     """
+    if IS_MACOS:
+        from jargon import hotkey_macos
+
+        if types:
+            request_typing_permission()
+        return hotkey_macos.listen(hotkey, callback)
+
     from pynput.keyboard import GlobalHotKeys
 
-    if IS_MACOS:
-        request_macos_permissions(types)
     listener = GlobalHotKeys({hotkey: callback})
     listener.start()
     return listener.stop
@@ -79,40 +84,27 @@ def typing_permission() -> str:
     return "System & App Protection Override" if version >= (27, 3) else "Accessibility"
 
 
-def missing_macos_permissions(types: bool) -> list[str]:
-    """Names of the Privacy & Security lists Jargon still needs to be in."""
+def may_type() -> bool:
+    """macOS silently drops simulated keys from apps without permission."""
     try:
         from ApplicationServices import AXIsProcessTrusted
-        from Quartz import CGPreflightListenEventAccess
     except ImportError:
-        return []
-    missing = []
-    if not CGPreflightListenEventAccess():
-        missing.append("Input Monitoring")
-    if types and not AXIsProcessTrusted():
-        missing.append(typing_permission())
-    return missing
+        return True
+    return bool(AXIsProcessTrusted())
 
 
-def request_macos_permissions(types: bool) -> None:
-    """Ask macOS to list Jargon under Input Monitoring and, if it types, the typing permission.
+def request_typing_permission() -> None:
+    """Ask macOS to list Jargon under the typing permission.
 
     On some macOS versions this shows a prompt; on others Jargon must be added by hand
     (see the menu-bar app's setup note).
     """
     try:
         from ApplicationServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt
-        from Quartz import CGPreflightListenEventAccess, CGRequestListenEventAccess
     except ImportError:
         log.warning("Cannot check macOS permissions (pyobjc missing)")
         return
-
-    if types and not AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: True}):
+    if not AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: True}):
         log.warning(
             "Waiting for %s permission (System Settings > Privacy & Security)", typing_permission()
-        )
-    if not CGPreflightListenEventAccess():
-        CGRequestListenEventAccess()
-        log.warning(
-            "Waiting for Input Monitoring permission (System Settings > Privacy & Security)"
         )

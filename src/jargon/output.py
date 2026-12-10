@@ -6,8 +6,10 @@ import logging
 import shutil
 import subprocess
 from collections.abc import Callable
+from functools import cache
 
 from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
+from jargon.hotkey import may_type
 
 Output = Callable[[str], str]  # delivers text, returns how: "typed" or "copied"
 
@@ -41,28 +43,28 @@ def type_text(text: str) -> str:
             log.warning("ydotool can't type (%s); copied to the clipboard instead", e)
             copy_to_clipboard(text.strip())
             return "copied"
-    elif IS_MACOS and not _macos_may_type():
-        log.warning("No Accessibility permission; copied to the clipboard instead")
+    elif IS_MACOS and not may_type():
+        log.warning("No typing permission; copied to the clipboard instead")
         copy_to_clipboard(text.strip())
         return "copied"
     else:
-        from pynput.keyboard import Controller
-
-        Controller().type(text)
+        _keyboard().type(text)
     return "typed"
 
 
-def _macos_may_type() -> bool:
-    """macOS silently drops simulated keys from apps without Accessibility permission."""
-    try:
-        from ApplicationServices import AXIsProcessTrusted
-    except ImportError:
-        return True
-    return bool(AXIsProcessTrusted())
+@cache
+def _keyboard() -> object:
+    """Reads the keyboard layout, which macOS only allows on the main thread (else it crashes)."""
+    from pynput.keyboard import Controller
+
+    return Controller()
 
 
 def make_output(mode: str) -> Output:
+    """Call this on the main thread; the result works on any."""
     if mode == "type":
+        if IS_MACOS:
+            _keyboard()
         # Trailing space so consecutive dictations don't run together.
         return lambda text: type_text(text + " ")
 

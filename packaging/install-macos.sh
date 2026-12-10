@@ -35,15 +35,14 @@ launchctl bootstrap "$domain" "$plist"
 
 cat <<MSG
 
-Done. macOS will now ask for permissions, possibly one pop-up at a time:
-  - "would like to control this computer" (Accessibility)
-  - "would like to receive keystrokes"    (Input Monitoring)
+Done. macOS will ask for:
   - microphone access, the first time you dictate
+  - "would like to control this computer" (Accessibility), only if output = "type"
 For each one, click Open System Settings and turn on the switch next to the entry
 (it may be named python3, jargon or Terminal). Then restart Jargon so they take effect:
 
     launchctl kickstart -k gui/$(id -u)/$agent
 
-Press Ctrl+Option+J, speak, press again; the text is typed where your cursor is.
+Press Ctrl+Option+J, speak, press again; the text is on your clipboard.
 If nothing happens, see ~/.local/share/jargon/jargon.log.
 MSG

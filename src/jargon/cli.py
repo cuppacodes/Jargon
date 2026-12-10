@@ -47,7 +47,19 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
     service = _Service(config)
     service.listen_for_hotkey(config.hotkey, config.types)
     try:
-        service.server.serve_forever()
+        if cfg.IS_MACOS:  # the hotkey needs the main thread's event loop
+            import threading
+
+            from AppKit import NSApplication, NSApplicationActivationPolicyProhibited
+            from PyObjCTools import AppHelper
+
+            threading.Thread(target=service.server.serve_forever, daemon=True).start()
+            app = NSApplication.sharedApplication()
+            app.setActivationPolicy_(NSApplicationActivationPolicyProhibited)
+            AppHelper.installMachInterrupt()  # Ctrl+C
+            AppHelper.runEventLoop()
+        else:
+            service.server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
