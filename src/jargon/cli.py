@@ -356,7 +356,8 @@ class _Service:
                 self.on_menu_change()
 
         def run() -> None:
-            threading.Thread(target=watch, daemon=True).start()
+            watcher = threading.Thread(target=watch, daemon=True)
+            watcher.start()
             try:
                 model.fetch()
                 ok = True
@@ -364,6 +365,7 @@ class _Service:
                 log.exception("Could not download the %s", model.name)
                 ok = False
             finished.set()
+            watcher.join()  # so it can't write the progress back after this
             del self._downloading[item]
             self.on_menu_change()
             if ok:
