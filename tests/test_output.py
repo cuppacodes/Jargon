@@ -53,3 +53,12 @@ def test_macos_without_permission_falls_back_to_clipboard(monkeypatch):
     monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
     assert output.type_text("hello ") == "copied"
     assert copied == ["hello"]
+
+
+def test_linux_without_ydotool_falls_back_to_clipboard(monkeypatch):
+    copied = []
+    monkeypatch.setattr(output, "IS_LINUX", True)
+    monkeypatch.setattr(output.shutil, "which", lambda _: None)
+    monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
+    assert output.type_text("hello ") == "copied"
+    assert copied == ["hello"]

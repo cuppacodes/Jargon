@@ -21,6 +21,7 @@ from PyObjCTools import AppHelper
 
 from jargon.daemon import State
 from jargon.hotkey import describe, friendly, missing_macos_permissions, parse
+from jargon.settings import AUTO_TYPE, KEYS, LABELS, Settings
 
 ICONS = {State.IDLE: "🎙", State.RECORDING: "🔴", State.TRANSCRIBING: "⏳"}
 RESULTS = {"copied": "Copied — press ⌘V to paste", "typed": "Typed"}
@@ -37,8 +38,8 @@ class _Actions(NSObject):
     def toggle_(self, _sender: object) -> None:
         type(self).menubar.on_toggle()
 
-    def phraseMode_(self, _sender: object) -> None:
-        type(self).menubar.toggle_phrase_mode()
+    def setting_(self, sender: object) -> None:
+        type(self).menubar.flip(KEYS[sender.tag()])
 
     def changeShortcut_(self, _sender: object) -> None:
         type(self).menubar.ask_for_shortcut()
@@ -56,13 +57,11 @@ class MenuBar:
         hotkey: str,
         on_toggle: Callable[[], None],
         on_change_hotkey: Callable[[str], None],
-        phrase_mode: bool,
-        on_change_phrase_mode: Callable[[bool], None],
+        settings: Settings,
     ) -> None:
         self.on_toggle = on_toggle
         self._on_change_hotkey = on_change_hotkey
-        self._phrase_mode = phrase_mode
-        self._on_change_phrase_mode = on_change_phrase_mode
+        self._settings = settings
         self._hotkey = hotkey
         self._state = State.IDLE
         self._result = ""
@@ -80,7 +79,10 @@ class MenuBar:
         self._status.setEnabled_(False)
         self._toggle = self._add(menu, "", "toggle:")
         menu.addItem_(NSMenuItem.separatorItem())
-        self._phrase_item = self._add(menu, "Type as I pause", "phraseMode:")
+        self._setting_items = {key: self._add(menu, LABELS[key], "setting:") for key in KEYS}
+        for tag, item in enumerate(self._setting_items.values()):
+            item.setTag_(tag)
+        menu.addItem_(NSMenuItem.separatorItem())
         self._add(menu, "Change shortcut…", "changeShortcut:")
         self._add(menu, "Permissions…", "permissions:")
         menu.addItem_(NSMenuItem.separatorItem())
@@ -103,10 +105,11 @@ class MenuBar:
 
     # Main thread only.
 
-    def toggle_phrase_mode(self) -> None:
-        self._phrase_mode = not self._phrase_mode
-        self._on_change_phrase_mode(self._phrase_mode)
+    def flip(self, key: str) -> None:
+        self._settings.flip(key)
         self._refresh()
+        if key == AUTO_TYPE and self._settings.is_on(key):
+            self.explain_permissions()
 
     def ask_for_shortcut(self) -> None:
         field = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 240, 24))
@@ -129,7 +132,7 @@ class MenuBar:
         self._refresh()
 
     def explain_permissions(self, always: bool = False) -> None:
-        missing = missing_macos_permissions()
+        missing = missing_macos_permissions(self._settings.config.types)
         if not missing and not always:
             return
         if not missing:
@@ -170,7 +173,9 @@ class MenuBar:
         verb = "Stop" if self._state is State.RECORDING else "Start"
         self._toggle.setTitle_(f"{verb} dictation  ({key})")
         self._toggle.setEnabled_(self._state is not State.TRANSCRIBING)
-        self._phrase_item.setState_(1 if self._phrase_mode else 0)  # checkmark
+        for key, item in self._setting_items.items():
+            item.setEnabled_(self._settings.is_available(key))
+            item.setState_(int(self._settings.is_on(key)))  # checkmark
 
     def _add(self, menu: NSMenu, title: str, action: str | None, key: str = "") -> NSMenuItem:
         entry = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, key)

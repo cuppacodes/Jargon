@@ -1,0 +1,53 @@
+"""The on/off settings every menu shows. Changing one applies it at once and saves it."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+
+from jargon import config as cfg
+
+log = logging.getLogger(__name__)
+
+AUTO_TYPE, PHRASE_MODE, START_AT_LOGIN = KEYS = ("auto_type", "phrase_mode", "start_at_login")
+LABELS = {
+    AUTO_TYPE: "Type for me",
+    PHRASE_MODE: "Type as I pause (may be less accurate)",
+    START_AT_LOGIN: "Start at login",
+}
+
+
+@dataclass
+class Settings:
+    config: cfg.Config
+    apply_output: Callable[[cfg.Config], None]  # how the next dictation is delivered
+    set_start_at_login: Callable[[bool], None]  # raises if the system refuses
+    save: Callable[[dict[str, str | int | bool]], None] = cfg.save
+
+    def is_on(self, key: str) -> bool:
+        config = self.config
+        return {
+            AUTO_TYPE: config.types,
+            PHRASE_MODE: config.types_phrases,
+            START_AT_LOGIN: config.start_at_login,
+        }[key]
+
+    def is_available(self, key: str) -> bool:
+        return key != PHRASE_MODE or self.config.types
+
+    def flip(self, key: str) -> None:
+        if not self.is_available(key):
+            return
+        on = not self.is_on(key)
+        if key == START_AT_LOGIN:
+            try:
+                self.set_start_at_login(on)
+            except Exception:
+                log.exception("Could not change start at login")
+                return
+        change = {"output": "type" if on else "clipboard"} if key == AUTO_TYPE else {key: on}
+        self.config = replace(self.config, **change)
+        if key != START_AT_LOGIN:
+            self.apply_output(self.config)
+        self.save(change)

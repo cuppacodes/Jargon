@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import tomllib
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
@@ -45,14 +45,23 @@ MODEL = "parakeet-tdt-0.6b-v2"  # the speech model, fetched by `jargon download`
 @dataclass(frozen=True)
 class Config:
     threads: int = 4
-    output: str = field(default_factory=lambda: "clipboard" if IS_LINUX else "type")
+    output: str = "clipboard"  # or "type": auto-type, off until the user turns it on
     idle_unload_minutes: int = 10
     max_record_seconds: int = 120
     port: int = 47811
     input_device: str = ""
     sounds: bool = True
-    phrase_mode: bool = False  # transcribe and output each phrase when you pause
+    phrase_mode: bool = False  # type each phrase when you pause; needs output = "type"
+    start_at_login: bool = True  # the packaged app only
     hotkey: str = "<ctrl>+<alt>+j"  # Windows/macOS; on Linux bind `jargon toggle` in GNOME.
+
+    @property
+    def types(self) -> bool:
+        return self.output == "type"
+
+    @property
+    def types_phrases(self) -> bool:
+        return self.types and self.phrase_mode
 
     @property
     def model_path(self) -> Path:

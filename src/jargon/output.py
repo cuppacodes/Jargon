@@ -35,7 +35,12 @@ def copy_to_clipboard(text: str) -> None:
 
 def type_text(text: str) -> str:
     if IS_LINUX:
-        _run(["ydotool", "type", "--", text])  # GNOME blocks app-level typing
+        try:
+            _run(["ydotool", "type", "--", text])  # GNOME blocks app-level typing
+        except (OutputError, subprocess.CalledProcessError) as e:
+            log.warning("ydotool can't type (%s); copied to the clipboard instead", e)
+            copy_to_clipboard(text.strip())
+            return "copied"
     elif IS_MACOS and not _macos_may_type():
         log.warning("No Accessibility permission; copied to the clipboard instead")
         copy_to_clipboard(text.strip())

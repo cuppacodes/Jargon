@@ -5,8 +5,9 @@ NVIDIA's open-weight [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parake
 speech model (via [onnx-asr](https://github.com/istupakov/onnx-asr)). Runs on the CPU;
 nothing you say ever leaves your machine.
 
-Press a shortcut, hear a beep, speak, press it again. The text is typed where your
-cursor is (Windows, macOS) or put on your clipboard (Linux).
+Press a shortcut, hear a beep, speak, press it again. The text is put on your clipboard,
+ready to paste. If you'd rather have it typed where your cursor is, turn on
+**Type for me** in Jargon's menu.
 
 ## How it works
 
@@ -32,11 +33,13 @@ start speaking.
 
 ### Phrase by phrase (optional)
 
-With `phrase_mode = true` (on macOS: **Type as I pause** in the menu), Jargon transcribes
-each phrase as soon as you pause for ~0.7 s, while you keep talking. With typing output,
-each phrase appears as you go (~0.6 s after the pause); with the clipboard, everything
-is copied at the end, but the wait after stopping is shorter. Each phrase has less
-context, so accuracy can drop slightly.
+With **Type as I pause** on, Jargon types each phrase as soon as you pause for ~0.7 s
+(it appears ~0.6 s after the pause), while you keep talking. It's only available while
+**Type for me** is on.
+
+**It may be less accurate.** The model uses the words around a word to work out what you
+said. Transcribing each phrase on its own gives it less to go on, and a pause in the middle
+of a sentence splits that sentence in two. For the best accuracy, leave it off.
 
 **Requirements:** 4 CPU cores, 6 GB RAM, a microphone, Python 3.11+ (installed for you by
 [uv](https://docs.astral.sh/uv/)).
@@ -52,10 +55,21 @@ download step, no terminal.
 | **Windows** | `Jargon-Setup.exe` | Double-click it. It's unsigned, so Windows SmartScreen may warn you: click **More info → Run anyway**. It installs for your user only (no admin prompt), adds Jargon to the Start menu and to startup, and starts it. A microphone icon appears in the system tray (click **^** next to the clock if it's hidden). Uninstall from **Settings → Apps**. |
 | **Linux** | `Jargon-x86_64.AppImage` | Make it executable (right-click → Properties → *Executable as Program*) and double-click. It adds itself to login items and binds **Ctrl+Alt+J** in GNOME. A pop-up says Jargon is running, and a microphone icon appears in the top bar (plain GNOME, e.g. on NixOS, needs the *AppIndicator* extension for the icon). |
 
-Jargon starts at login from then on. Press the hotkey (**Ctrl+Option+J** on macOS,
+Press the hotkey (**Ctrl+Option+J** on macOS,
 **Ctrl+Alt+J** on Windows and Linux), speak, press again.
 
-A short high chime means the text is ready: typed, or on the clipboard.
+A short high chime means the text is ready: on the clipboard, or typed.
+
+### Settings in the menu
+
+Click Jargon's icon to switch these on or off. Each change is saved; the first two apply
+from the next dictation.
+
+| Setting | At first | What it does |
+|---|---|---|
+| **Type for me** | off | Types the text where your cursor is instead of copying it. macOS needs an extra permission for this (below); Linux needs [ydotool](#typing-directly-on-linux-optional). Without them, text is still copied. |
+| **Type as I pause** | off | Types each phrase when you pause; [may be less accurate](#phrase-by-phrase-optional). Greyed out unless **Type for me** is on. |
+| **Start at login** | on | Opens Jargon when you log in to your computer. |
 
 **macOS permissions.** In **System Settings → Privacy & Security**, add Jargon by hand
 (click **+**, choose Jargon from Applications, turn it on), then quit Jargon from its
@@ -63,16 +77,15 @@ menu and open it again:
 
 - **Input Monitoring:** needed for the shortcut.
 - **System & App Protection Override** (macOS 27.3 and later; **Accessibility** on
-  older versions): needed to type for you. Without it, text goes to the clipboard and
+  older versions): only needed for **Type for me**. Without it, text goes to the clipboard and
   the menu says *Copied — press ⌘V to paste*. Since 27.3 the Accessibility list only
   accepts assistive apps approved by Apple, so Jargon can't be added there.
 
 The menu's **Permissions…** item checks them and opens the right pages. Unsigned apps
 may need these granted again after you rebuild or update Jargon.
 
-On Windows and Linux, the icon turns red while recording and amber while transcribing; its
-menu works like the one on macOS (with the clipboard, **Type as I pause** is called
-**Transcribe as I pause**). On Windows, if no text appears, check
+On Windows and Linux, the icon turns red while recording and amber while transcribing. On
+Windows, if no text appears, check
 **Settings → Privacy & security → Microphone → Let desktop apps access your microphone**.
 
 **Changing the shortcut:** on macOS, use **Change shortcut…** in the menu (e.g.
@@ -148,8 +161,8 @@ git clone <this repo> && cd jargon
 This installs Jargon with uv, downloads the model and adds a login agent. The hotkey is
 **Ctrl+Option+J**.
 
-**macOS permissions:** on startup Jargon asks macOS for **Accessibility** and **Input
-Monitoring**, and macOS asks for **Microphone** access on the first recording. Each shows a
+**macOS permissions:** on startup Jargon asks macOS for **Input Monitoring** (and
+**Accessibility** if `output = "type"`), and macOS asks for **Microphone** access on the first recording. Each shows a
 pop-up: click *Open System Settings* and turn on the switch next to the entry (named
 `python3`, `jargon` or `Terminal`). Then restart Jargon:
 `launchctl kickstart -k gui/$(id -u)/com.jargon.daemon`. Until then the hotkey does
@@ -161,14 +174,13 @@ and grant the permissions to Terminal.
 
 ## Typing directly on Linux (optional)
 
-GNOME doesn't let apps type into other windows, so Linux defaults to the clipboard
-(press Ctrl+V after the beep). To have text typed for you, set up
+GNOME doesn't let apps type into other windows. To have text typed for you, set up
 [ydotool](https://github.com/ReimuNotMoe/ydotool), which works at the kernel level:
 
 - **NixOS:** `programs.ydotool.enable = true;` and add yourself to the `ydotool` group.
 - **Ubuntu:** `sudo apt install ydotool`, then run `ydotoold` with access to `/dev/uinput`.
 
-Then set `output = "type"`. ydotool assumes a US keyboard layout.
+Then turn on **Type for me** (or set `output = "type"`). ydotool assumes a US keyboard layout.
 
 ## Configuration
 
@@ -176,9 +188,10 @@ Optional. Create `~/.config/jargon/config.toml` (Linux, macOS) or
 `%APPDATA%\jargon\config.toml` (Windows). Every key is optional:
 
 ```toml
-phrase_mode = false         # transcribe and type each phrase when you pause
+phrase_mode = false         # type each phrase when you pause (needs output = "type")
+start_at_login = true       # the click-to-run app only
 threads = 4                 # CPU threads for transcription
-output = "clipboard"        # "clipboard" or "type" (Windows/macOS default: "type")
+output = "clipboard"        # "clipboard", or "type" to type at the cursor
 idle_unload_minutes = 10    # free the model's RAM after this; 0 = keep it loaded
 max_record_seconds = 120    # recording stops itself after this
 port = 47811                # local port between `jargon toggle` and the daemon
@@ -243,12 +256,13 @@ Picking up the work with a new agent? Start with
 | `ipc.py` | Localhost protocol between `toggle` and the daemon |
 | `hotkey.py` | Global hotkey (Windows, macOS) |
 | `config.py` | Config file and paths |
-| `autosetup.py` | Packaged app's first-launch setup (login item, GNOME shortcut) |
+| `settings.py` | The on/off settings every menu shows |
+| `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
 | `tray_windows.py` | Windows system-tray icon |
 | `tray_linux.py` | Linux top-bar icon |
 | `tray_icon.py` | Microphone drawing and wording the Windows and Linux icons share |
-| `notify_linux.py` | Linux "Jargon is running" pop-up |
+| `notify_linux.py` | Linux pop-ups |
 
 `daemon.py` depends only on small interfaces, so swapping the speech model
 or adding a tray icon for another desktop means adding a class, not rewriting the flow.

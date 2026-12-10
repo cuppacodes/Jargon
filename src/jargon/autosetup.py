@@ -6,6 +6,7 @@ Every step is idempotent and runs on each launch, so moving the app repairs itse
 from __future__ import annotations
 
 import ast
+import contextlib
 import logging
 import os
 import shutil
@@ -13,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from jargon.config import IS_LINUX, IS_MACOS
+from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
 
 log = logging.getLogger(__name__)
 
@@ -23,14 +24,26 @@ GNOME_KEY = f"{GNOME_SCHEMA}.custom-keybinding:{GNOME_PATH}"
 GNOME_BINDING = "<Control><Alt>j"
 
 
-def run(port: int) -> None:
-    try:
-        if IS_LINUX:
-            _setup_linux(port)
-        elif IS_MACOS:
-            _setup_macos()
-    except Exception:
-        log.exception("First-launch setup failed; Jargon still works without it")
+def run(port: int, start_at_login: bool) -> None:
+    steps = [lambda: set_start_at_login(start_at_login)]
+    if IS_LINUX:
+        steps.append(lambda: _setup_gnome_shortcut(port))
+    for step in steps:
+        try:
+            step()
+        except Exception:
+            log.exception("First-launch setup failed; Jargon still works without it")
+
+
+def set_start_at_login(on: bool) -> None:
+    """Raises if the system refuses."""
+    if IS_LINUX:
+        _set_login_linux(on)
+    elif getattr(sys, "frozen", False):  # only the packaged app can register itself
+        if IS_MACOS:
+            _set_login_macos(on)
+        elif IS_WINDOWS:
+            _set_login_windows(on)
 
 
 # Linux
@@ -77,12 +90,17 @@ def gnome_shortcut() -> str:
         return ""  # not GNOME
 
 
-def _setup_linux(port: int) -> None:
+def _set_login_linux(on: bool) -> None:
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     autostart = config_home / "autostart" / "jargon.desktop"
+    if not on:
+        autostart.unlink(missing_ok=True)
+        return
     autostart.parent.mkdir(parents=True, exist_ok=True)
     autostart.write_text(autostart_entry(launcher()))
 
+
+def _setup_gnome_shortcut(port: int) -> None:
     if shutil.which("gsettings") is None:
         return  # not GNOME: the user binds `jargon toggle` themselves
 
@@ -98,14 +116,34 @@ def _setup_linux(port: int) -> None:
 # macOS
 
 
-def _setup_macos() -> None:
-    """Register as a login item (System Settings > General > Login Items)."""
-    if not getattr(sys, "frozen", False):
-        return  # only the packaged Jargon.app can register itself
+def _set_login_macos(on: bool) -> None:
+    """Add or remove the login item (System Settings > General > Login Items)."""
     from ServiceManagement import SMAppService
 
     service = SMAppService.mainAppService()
-    if service.status() != 1:  # SMAppServiceStatusEnabled
+    enabled, needs_approval = 1, 2  # SMAppServiceStatus
+    status = service.status()
+    if on and status != enabled:
         ok, error = service.registerAndReturnError_(None)
-        if not ok:
-            log.warning("Could not add Jargon to Login Items: %s", error)
+    elif not on and status in (enabled, needs_approval):
+        ok, error = service.unregisterAndReturnError_(None)
+    else:
+        return
+    if not ok:
+        raise OSError(f"macOS refused to change Login Items: {error}")
+
+
+# Windows
+
+
+def _set_login_windows(on: bool) -> None:
+    """Add or remove the entry the installer also writes (and the uninstaller removes)."""
+    import winreg
+
+    path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
+        if on:
+            winreg.SetValueEx(key, "Jargon", 0, winreg.REG_SZ, f'"{sys.executable}"')
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                winreg.DeleteValue(key, "Jargon")

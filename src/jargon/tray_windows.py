@@ -8,6 +8,7 @@ import pystray
 
 from jargon.daemon import State
 from jargon.hotkey import describe_windows
+from jargon.settings import KEYS, LABELS, Settings
 from jargon.tray_icon import COLOURS, RESULTS, STATUS, microphone
 
 
@@ -16,12 +17,10 @@ class Tray:
         self,
         hotkey: str,
         on_toggle: Callable[[], None],
-        phrase_mode: bool,
-        on_change_phrase_mode: Callable[[bool], None],
+        settings: Settings,
     ) -> None:
         self._on_toggle = on_toggle
-        self._on_change_phrase_mode = on_change_phrase_mode
-        self._phrase_mode = phrase_mode
+        self._settings = settings
         self._shortcut = describe_windows(hotkey)
         self._state = State.IDLE
         self._result = ""
@@ -36,9 +35,7 @@ class Tray:
                 item(lambda _: self._status(), None, enabled=False),
                 item(lambda _: self._toggle_label(), lambda: self._on_toggle(), default=True),
                 pystray.Menu.SEPARATOR,
-                item(
-                    "Type as I pause", self._toggle_phrase_mode, checked=lambda _: self._phrase_mode
-                ),
+                *(self._setting_item(key) for key in KEYS),
                 pystray.Menu.SEPARATOR,
                 item("Quit Jargon", lambda: self._icon.stop()),
             ),
@@ -75,9 +72,13 @@ class Tray:
         verb = "Start" if self._state is State.IDLE else "Stop"
         return f"{verb} dictation ({self._shortcut})"
 
-    def _toggle_phrase_mode(self) -> None:
-        self._phrase_mode = not self._phrase_mode
-        self._on_change_phrase_mode(self._phrase_mode)
+    def _setting_item(self, key: str) -> pystray.MenuItem:
+        return pystray.MenuItem(
+            LABELS[key],
+            lambda: self._settings.flip(key),
+            checked=lambda _: self._settings.is_on(key),
+            enabled=lambda _: self._settings.is_available(key),
+        )
 
     def _refresh(self) -> None:
         self._icon.title = f"Jargon — {self._status()}"

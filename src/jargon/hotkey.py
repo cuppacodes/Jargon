@@ -25,12 +25,15 @@ MAC_SYMBOLS = {"<ctrl>": "⌃", "<alt>": "⌥", "<shift>": "⇧", "<cmd>": "⌘"
 NAMED_KEYS = {"space", *(f"f{n}" for n in range(1, 13))}
 
 
-def listen(hotkey: str, callback: Callable[[], None]) -> Callable[[], None]:
-    """Start calling `callback` whenever `hotkey` is pressed. Returns a function to stop."""
+def listen(hotkey: str, callback: Callable[[], None], types: bool) -> Callable[[], None]:
+    """Start calling `callback` whenever `hotkey` is pressed. Returns a function to stop.
+
+    types: whether Jargon will also type, which needs one more permission on macOS.
+    """
     from pynput.keyboard import GlobalHotKeys
 
     if IS_MACOS:
-        request_macos_permissions()
+        request_macos_permissions(types)
     listener = GlobalHotKeys({hotkey: callback})
     listener.start()
     return listener.stop
@@ -76,7 +79,7 @@ def typing_permission() -> str:
     return "System & App Protection Override" if version >= (27, 3) else "Accessibility"
 
 
-def missing_macos_permissions() -> list[str]:
+def missing_macos_permissions(types: bool) -> list[str]:
     """Names of the Privacy & Security lists Jargon still needs to be in."""
     try:
         from ApplicationServices import AXIsProcessTrusted
@@ -86,13 +89,13 @@ def missing_macos_permissions() -> list[str]:
     missing = []
     if not CGPreflightListenEventAccess():
         missing.append("Input Monitoring")
-    if not AXIsProcessTrusted():
+    if types and not AXIsProcessTrusted():
         missing.append(typing_permission())
     return missing
 
 
-def request_macos_permissions() -> None:
-    """Ask macOS to list Jargon under Input Monitoring and the typing permission.
+def request_macos_permissions(types: bool) -> None:
+    """Ask macOS to list Jargon under Input Monitoring and, if it types, the typing permission.
 
     On some macOS versions this shows a prompt; on others Jargon must be added by hand
     (see the menu-bar app's setup note).
@@ -104,7 +107,7 @@ def request_macos_permissions() -> None:
         log.warning("Cannot check macOS permissions (pyobjc missing)")
         return
 
-    if not AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: True}):
+    if types and not AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: True}):
         log.warning(
             "Waiting for %s permission (System Settings > Privacy & Security)", typing_permission()
         )

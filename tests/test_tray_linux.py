@@ -5,20 +5,22 @@ pytest.importorskip("dbus_fast")  # Linux only
 from dbus_fast import Message, Variant
 
 from jargon import tray_linux as tl
+from jargon.config import Config
 from jargon.daemon import State
+from jargon.settings import KEYS, Settings
+
+AUTO_TYPE, PHRASE_MODE, START_AT_LOGIN = tl.SETTINGS
 
 
 class Desk:
     """Plays the desktop: sends the tray the requests a top bar would."""
 
-    def __init__(self, types=False):
-        self.keys, self.phrase_changes, self.toggles = "Ctrl+Alt+J", [], []
+    def __init__(self):
+        self.keys, self.saved, self.toggles = "Ctrl+Alt+J", {}, []
         self.tray = tl.Tray(
             lambda: self.keys,
             on_toggle=lambda: self.toggles.append(1),
-            phrase_mode=False,
-            on_change_phrase_mode=self.phrase_changes.append,
-            types=types,
+            settings=Settings(Config(), lambda config: None, lambda on: None, self.saved.update),
         )
 
     def call(self, member, signature="", body=(), interface=tl.MENU, path=tl.MENU_PATH):
@@ -53,7 +55,8 @@ def test_icon_changes_colour_with_state():
 
 def test_menu_lists_every_entry():
     _, (_, _, children) = Desk().call("GetLayout", "iias", [0, -1, []])
-    assert [child.value[0] for child in children] == list(range(1, 8))
+    ids = [child.value[0] for child in children]
+    assert len(ids) == len(set(ids)) == 7 + len(KEYS)
 
 
 def test_menu_follows_the_dictation():
@@ -68,13 +71,29 @@ def test_menu_follows_the_dictation():
     assert desk.prop(tl.STATUS_LINE, "label") == "Copied — press Ctrl+V to paste"
 
 
-def test_phrase_mode_checkmark():
+def test_setting_checkmarks(monkeypatch):
     desk = Desk()
-    assert desk.prop(tl.PHRASE_MODE, "label") == "Transcribe as I pause"
-    assert Desk(types=True).prop(tl.PHRASE_MODE, "label") == "Type as I pause"
-    desk.click(tl.PHRASE_MODE)
-    assert desk.phrase_changes == [True]
-    assert desk.prop(tl.PHRASE_MODE, "toggle-state") == 1
+    monkeypatch.setattr(desk.tray._loop, "run_in_executor", lambda _, job: None)
+
+    def states():
+        return [desk.prop(i, "toggle-state") for i in tl.SETTINGS]
+
+    assert states() == [0, 0, 1]
+    assert not desk.prop(PHRASE_MODE, "enabled")
+    desk.click(AUTO_TYPE)
+    assert desk.prop(PHRASE_MODE, "enabled")
+    desk.click(PHRASE_MODE)
+    desk.click(START_AT_LOGIN)
+    assert states() == [1, 1, 0]
+    assert desk.saved == {"output": "type", "phrase_mode": True, "start_at_login": False}
+
+
+def test_turning_on_auto_type_explains_what_it_needs(monkeypatch):
+    desk, jobs = Desk(), []
+    monkeypatch.setattr(desk.tray._loop, "run_in_executor", lambda _, job: jobs.append(job))
+    desk.click(AUTO_TYPE)
+    desk.click(AUTO_TYPE)  # off again: nothing to explain
+    assert jobs == [tl.explain_typing]
 
 
 def test_menu_shows_a_shortcut_changed_in_gnome():

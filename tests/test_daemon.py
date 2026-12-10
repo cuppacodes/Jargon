@@ -185,14 +185,14 @@ def test_state_changes_are_reported():
 PAUSE = np.zeros(SAMPLE_RATE, dtype=np.float32)
 
 
-def phrase_harness(live_output):
+def phrase_harness():
     recorder = FakeRecorder(audio=np.concatenate([SPEECH, PAUSE]), live=[SPEECH, PAUSE])
     transcriber = FakeTranscriber(text=["first phrase", "second phrase"])
-    return Harness(recorder, transcriber, phrase_mode=True, live_output=live_output)
+    return Harness(recorder, transcriber, phrase_mode=True)
 
 
 def test_phrase_mode_outputs_each_phrase_while_recording():
-    h = phrase_harness(live_output=True)
+    h = phrase_harness()
     h.daemon.toggle()
     h.daemon._poll_phrases()  # speech so far, no pause yet
     h.daemon._poll_phrases()  # a pause: the first phrase is queued
@@ -204,18 +204,8 @@ def test_phrase_mode_outputs_each_phrase_while_recording():
     assert h.daemon.state is State.IDLE
 
 
-def test_phrase_mode_without_live_output_joins_at_the_end():
-    h = phrase_harness(live_output=False)
-    h.daemon.toggle()
-    h.daemon._poll_phrases()
-    h.daemon._poll_phrases()
-    h.daemon.toggle()
-    h.run_background()
-    assert h.typed == ["first phrase second phrase"]
-
-
 def test_transcription_error_still_outputs_other_phrases():
-    h = phrase_harness(live_output=True)
+    h = phrase_harness()
 
     def flaky(audio):
         h.transcriber.calls += 1
@@ -235,8 +225,8 @@ def test_transcription_error_still_outputs_other_phrases():
 
 
 def test_phrase_mode_can_be_switched_on_for_the_next_recording():
-    h = phrase_harness(live_output=True)
-    h.daemon.set_phrase_mode(False, live_output=False)
+    h = phrase_harness()
+    h.daemon.set_output(h.typed.append, phrase_mode=False)
     h.daemon.toggle()
     h.daemon.toggle()
     h.run_background()
@@ -244,24 +234,24 @@ def test_phrase_mode_can_be_switched_on_for_the_next_recording():
 
 
 def test_switching_phrase_mode_off_mid_recording_does_not_repeat_text():
-    h = phrase_harness(live_output=True)
+    h = phrase_harness()
     h.daemon.toggle()
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()
-    h.daemon.set_phrase_mode(False, live_output=False)
+    h.daemon.set_output(h.typed.append, phrase_mode=False)
     h.daemon.toggle()
     h.run_background()
     assert h.typed == ["first phrase", "second phrase"]
 
 
 def test_switching_phrase_mode_off_between_phrases_does_not_repeat_text():
-    h = phrase_harness(live_output=True)
+    h = phrase_harness()
     transcribe = h.transcriber.transcribe
 
     def switch_off_after_first(audio):
         text = transcribe(audio)
         if h.transcriber.calls == 2:  # the first phrase is already typed
-            h.daemon.set_phrase_mode(False, live_output=False)
+            h.daemon.set_output(h.typed.append, phrase_mode=False)
         return text
 
     h.transcriber.transcribe = switch_off_after_first
@@ -271,3 +261,25 @@ def test_switching_phrase_mode_off_between_phrases_does_not_repeat_text():
     h.daemon.toggle()
     h.run_background()
     assert h.typed == ["first phrase", "second phrase"]
+
+
+def test_switching_to_the_clipboard_mid_recording_waits_for_the_next_one():
+    h, copied = phrase_harness(), []
+    h.daemon.toggle()
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.set_output(copied.append, phrase_mode=False)
+    h.daemon.toggle()
+    h.run_background()
+    assert (h.typed, copied) == (["first phrase", "second phrase"], [])
+
+
+def test_phrases_are_copied_together_when_typing_is_not_possible():
+    h, clipboard = phrase_harness(), []
+    h.daemon.set_output(lambda text: clipboard.append(text) or "copied", phrase_mode=True)
+    h.daemon.toggle()
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()
+    h.run_background()
+    assert clipboard[-1] == "first phrase second phrase"

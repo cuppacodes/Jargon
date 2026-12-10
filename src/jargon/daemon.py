@@ -62,11 +62,8 @@ class Daemon:
         run_in_background: Callable[[Callable[[], None]], None] = _in_thread,
         on_state_change: Callable[[State], None] = lambda state: None,
         phrase_mode: bool = False,
-        live_output: bool = False,
     ) -> None:
-        """phrase_mode: transcribe each phrase when the speaker pauses, not only at the end.
-        live_output: output each phrase as soon as it's ready (else all at once at the end).
-        """
+        """phrase_mode: transcribe and output each phrase when the speaker pauses."""
         self._recorder = recorder
         self._transcriber = transcriber
         self._output = output
@@ -76,7 +73,6 @@ class Daemon:
         self._background = run_in_background
         self._on_state_change = on_state_change
         self._phrase_mode = phrase_mode
-        self._live_output = live_output
 
         self._lock = threading.Lock()
         self._state = State.IDLE
@@ -86,7 +82,7 @@ class Daemon:
         self._unsplit = np.zeros(0, dtype=np.float32)  # audio not yet queued as a phrase
         self._segments: queue.Queue[np.ndarray | None] = queue.Queue()
         self._worker_running = False
-        self._recording_live_output = live_output  # fixed for the length of a recording
+        self._recording_output = (output, phrase_mode)  # fixed for the length of a recording
 
     @property
     def state(self) -> State:
@@ -101,10 +97,10 @@ class Daemon:
             else:
                 log.info("Still transcribing; toggle ignored")
 
-    def set_phrase_mode(self, phrase_mode: bool, live_output: bool) -> None:
+    def set_output(self, output: Output, phrase_mode: bool) -> None:
         """Takes effect from the next recording."""
         with self._lock:
-            self._phrase_mode, self._live_output = phrase_mode, live_output
+            self._output, self._phrase_mode = output, phrase_mode
 
     def shutdown(self) -> None:
         for timer in (self._max_timer, self._idle_timer):
@@ -131,7 +127,7 @@ class Daemon:
         self._background(self._preload)
         self._unsplit = np.zeros(0, dtype=np.float32)
         self._segments = queue.Queue()
-        self._recording_live_output = self._live_output
+        self._recording_output = (self._output, self._phrase_mode)
         if self._phrase_mode:
             self._background(lambda rid=self._recording_id: self._watch_for_pauses(rid))
         self._max_timer = self._timer(self._max_record_seconds, self._auto_stop, self._recording_id)
@@ -158,8 +154,8 @@ class Daemon:
         self._segments.put(segment)
         if not self._worker_running:
             self._worker_running = True
-            live = self._recording_live_output
-            self._background(lambda q=self._segments: self._transcribe_all(q, live))
+            output, by_phrase = self._recording_output
+            self._background(lambda q=self._segments: self._transcribe_all(q, output, by_phrase))
 
     def _auto_stop(self, recording_id: int) -> None:
         with self._lock:
@@ -183,7 +179,9 @@ class Daemon:
                     return
                 self._poll_phrases()
 
-    def _transcribe_all(self, segments: queue.Queue[np.ndarray | None], live_output: bool) -> None:
+    def _transcribe_all(
+        self, segments: queue.Queue[np.ndarray | None], output: Output, by_phrase: bool
+    ) -> None:
         """Transcribe queued audio in order until the end-of-dictation marker."""
         texts: list[str] = []
         failed = False
@@ -193,14 +191,16 @@ class Daemon:
                 text = self._transcriber.transcribe(speech) if speech is not None else ""
                 if text:
                     texts.append(text)
-                    if live_output:
-                        self._output(text)
+                    if by_phrase and output(text) == "copied":
+                        # Typing isn't possible: copy everything at the end instead, as each
+                        # phrase would replace the one before it on the clipboard.
+                        by_phrase = False
             except Exception:
                 log.exception("Transcription failed")
                 failed = True
         try:
-            if texts and not live_output:
-                self._output(" ".join(texts))
+            if texts and not by_phrase:
+                output(" ".join(texts))
             if failed or not texts:
                 if not texts:
                     log.info("Nothing heard")

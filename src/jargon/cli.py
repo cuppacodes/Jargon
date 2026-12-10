@@ -45,7 +45,7 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
     """Background service for the command-line install."""
     _setup_logging()
     service = _Service(config)
-    service.listen_for_hotkey(config.hotkey)
+    service.listen_for_hotkey(config.hotkey, config.types)
     try:
         service.server.serve_forever()
     except KeyboardInterrupt:
@@ -58,8 +58,9 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     """The packaged app: sets itself up, then runs like the daemon plus a menu-bar/tray icon."""
     _setup_logging()
     from jargon import autosetup
+    from jargon.settings import Settings
 
-    autosetup.run(config.port)
+    autosetup.run(config.port, config.start_at_login)
     import threading
 
     try:
@@ -71,23 +72,20 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             announce(autosetup.gnome_shortcut(), already_running=True)
         raise
 
-    def change_phrase_mode(on: bool) -> None:
-        service.daemon.set_phrase_mode(on, live_output=on and config.output == "type")
-        cfg.save({"phrase_mode": on})
+    settings = Settings(config, service.apply_output, autosetup.set_start_at_login)
 
     if cfg.IS_MACOS:
         from jargon.menubar_macos import MenuBar
 
         def change_hotkey(hotkey: str) -> None:
-            service.listen_for_hotkey(hotkey)
+            service.listen_for_hotkey(hotkey, settings.config.types)
             cfg.save({"hotkey": hotkey})
 
         ui = MenuBar(
             config.hotkey,
             on_toggle=service.daemon.toggle,
             on_change_hotkey=change_hotkey,
-            phrase_mode=config.phrase_mode,
-            on_change_phrase_mode=change_phrase_mode,
+            settings=settings,
         )
     elif cfg.IS_LINUX:
         from jargon.notify_linux import announce, describe_gnome
@@ -96,23 +94,16 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
         ui = Tray(
             lambda: describe_gnome(autosetup.gnome_shortcut()),
             on_toggle=service.daemon.toggle,
-            phrase_mode=config.phrase_mode,
-            on_change_phrase_mode=change_phrase_mode,
-            types=config.output == "type",
+            settings=settings,
         )
         announce(autosetup.gnome_shortcut())
     else:
         from jargon.tray_windows import Tray
 
-        ui = Tray(
-            config.hotkey,
-            on_toggle=service.daemon.toggle,
-            phrase_mode=config.phrase_mode,
-            on_change_phrase_mode=change_phrase_mode,
-        )
+        ui = Tray(config.hotkey, on_toggle=service.daemon.toggle, settings=settings)
     service.on_state_change = ui.show
     service.on_output = ui.show_result
-    service.listen_for_hotkey(config.hotkey)
+    service.listen_for_hotkey(config.hotkey, config.types)
     threading.Thread(target=service.server.serve_forever, daemon=True).start()
     try:
         ui.run()  # the menu-bar/tray event loop must own the main thread
@@ -128,26 +119,18 @@ class _Service:
         from jargon.audio import Recorder
         from jargon.daemon import Daemon
         from jargon.feedback import Feedback
-        from jargon.output import make_output
         from jargon.transcriber import Transcriber
 
         self.on_state_change: Callable[[object], None] = lambda state: None
         self.on_output: Callable[[str], None] = lambda how: None
         self._stop_hotkey: Callable[[], None] = lambda: None
-        output = make_output(config.output)
-
-        def deliver(text: str) -> None:
-            self.on_output(output(text))
-
         self.daemon = Daemon(
             recorder=Recorder(config.input_device),
             transcriber=Transcriber(config.model_path, config.threads),
-            output=deliver,
+            output=self._output(config),
             feedback=Feedback(config.sounds),
             max_record_seconds=config.max_record_seconds,
-            phrase_mode=config.phrase_mode,
-            # Typing can follow you phrase by phrase; the clipboard gets everything at the end.
-            live_output=config.phrase_mode and config.output == "type",
+            phrase_mode=config.types_phrases,
             idle_unload_seconds=config.idle_unload_minutes * 60,
             on_state_change=lambda state: self.on_state_change(state),
         )
@@ -158,13 +141,28 @@ class _Service:
             sys.exit(0)
         log.info("Jargon ready on %s:%d", ipc.HOST, config.port)
 
-    def listen_for_hotkey(self, hotkey: str) -> None:
+    def apply_output(self, config: cfg.Config) -> None:
+        self.daemon.set_output(self._output(config), config.types_phrases)
+
+    def _output(self, config: cfg.Config) -> Callable[[str], str]:
+        from jargon.output import make_output
+
+        output = make_output(config.output)
+
+        def deliver(text: str) -> str:
+            how = output(text)
+            self.on_output(how)
+            return how
+
+        return deliver
+
+    def listen_for_hotkey(self, hotkey: str, types: bool) -> None:
         if cfg.IS_LINUX:
             return  # GNOME's own shortcut runs `jargon toggle`
         from jargon.hotkey import listen
 
         self._stop_hotkey()
-        self._stop_hotkey = listen(hotkey, self.daemon.toggle)
+        self._stop_hotkey = listen(hotkey, self.daemon.toggle, types)
         log.info("Hotkey %s active", hotkey)
 
     def close(self) -> None:

@@ -17,6 +17,8 @@ from dbus_fast import Message, MessageType, Variant
 from dbus_fast.aio import MessageBus
 
 from jargon.daemon import State
+from jargon.notify_linux import explain_typing
+from jargon.settings import AUTO_TYPE, KEYS, LABELS, Settings
 from jargon.tray_icon import COLOURS, RESULTS, STATUS, microphone
 
 log = logging.getLogger(__name__)
@@ -29,7 +31,8 @@ MENU_PATH = "/MenuBar"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 
 # Menu entry ids.
-STATUS_LINE, TOGGLE, LINE_1, PHRASE_MODE, CHANGE_SHORTCUT, LINE_2, QUIT = range(1, 8)
+STATUS_LINE, TOGGLE, LINE_1, LINE_2, CHANGE_SHORTCUT, LINE_3, QUIT = range(1, 8)
+SETTINGS = dict(enumerate(KEYS, start=10))
 
 
 def pixmap(colour: str, size: int) -> list:
@@ -45,19 +48,13 @@ class Tray:
         self,
         shortcut: Callable[[], str],
         on_toggle: Callable[[], None],
-        phrase_mode: bool,
-        on_change_phrase_mode: Callable[[bool], None],
-        types: bool,
+        settings: Settings,
     ) -> None:
-        """shortcut: reads the current shortcut, e.g. 'Ctrl+Alt+J' (GNOME may change it any time).
-        types: whether text is typed rather than copied, which decides phrase mode's label.
-        """
+        """shortcut: reads the current one, e.g. 'Ctrl+Alt+J' (GNOME may change it any time)."""
         self._read_shortcut = shortcut
         self._shortcut = shortcut()
         self._on_toggle = on_toggle
-        self._phrase_mode = phrase_mode
-        self._on_change_phrase_mode = on_change_phrase_mode
-        self._phrase_label = "Type as I pause" if types else "Transcribe as I pause"
+        self._settings = settings
         self._state = State.IDLE
         self._result = ""
         self._icons = {s: [pixmap(c, size) for size in (24, 48)] for s, c in COLOURS.items()}
@@ -138,6 +135,12 @@ class Tray:
         def entry(label: str, enabled: bool = True) -> dict[str, Variant]:
             return {"label": Variant("s", label), "enabled": Variant("b", enabled)}
 
+        def checkbox(key: str) -> dict[str, Variant]:
+            return entry(LABELS[key], self._settings.is_available(key)) | {
+                "toggle-type": Variant("s", "checkmark"),
+                "toggle-state": Variant("i", int(self._settings.is_on(key))),
+            }
+
         line = {"type": Variant("s", "separator")}
         status = self._result if self._state is State.IDLE and self._result else STATUS[self._state]
         verb = "Stop" if self._state is State.RECORDING else "Start"
@@ -146,13 +149,10 @@ class Tray:
             STATUS_LINE: entry(status, enabled=False),
             TOGGLE: entry(f"{verb} dictation{keys}", self._state is not State.TRANSCRIBING),
             LINE_1: line,
-            PHRASE_MODE: entry(self._phrase_label)
-            | {
-                "toggle-type": Variant("s", "checkmark"),
-                "toggle-state": Variant("i", int(self._phrase_mode)),
-            },
-            CHANGE_SHORTCUT: entry("Change shortcut…"),
+            **{i: checkbox(key) for i, key in SETTINGS.items()},
             LINE_2: line,
+            CHANGE_SHORTCUT: entry("Change shortcut…"),
+            LINE_3: line,
             QUIT: entry("Quit Jargon"),
         }
 
@@ -237,10 +237,11 @@ class Tray:
             return
         if entry_id == TOGGLE:
             self._loop.run_in_executor(None, self._on_toggle)  # opening the mic takes a moment
-        elif entry_id == PHRASE_MODE:
-            self._phrase_mode = not self._phrase_mode
-            self._on_change_phrase_mode(self._phrase_mode)
+        elif key := SETTINGS.get(entry_id):
+            self._settings.flip(key)
             self._refresh_menu()
+            if key == AUTO_TYPE and self._settings.is_on(key):
+                self._loop.run_in_executor(None, explain_typing)
         elif entry_id == CHANGE_SHORTCUT:
             open_keyboard_settings()
         elif entry_id == QUIT:

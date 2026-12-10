@@ -42,12 +42,9 @@ def test_models_dir_override(monkeypatch, tmp_path):
     assert Config().model_path == tmp_path / "parakeet-tdt-0.6b-v2"
 
 
-@pytest.mark.parametrize(("linux", "expected"), [(True, "clipboard"), (False, "type")])
-def test_default_output_per_platform(monkeypatch, linux, expected):
-    import jargon.config as config_module
-
-    monkeypatch.setattr(config_module, "IS_LINUX", linux)
-    assert Config().output == expected
+def test_auto_type_is_off_until_turned_on(tmp_path):
+    assert not Config().types
+    assert load(write(tmp_path, 'output = "type"\n')).types
 
 
 def test_bundled_model_used_when_not_downloaded(monkeypatch, tmp_path):
