@@ -80,6 +80,12 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **Linux icon.** It speaks StatusNotifierItem over D-Bus. Ubuntu shows it as is; plain GNOME
   needs the AppIndicator extension.
 
+- **Distance from the mic.** Don't cut silence off the ends: a voice that fades as you move
+  away looks like silence, and cutting lost whole endings (about 45% word errors on a quiet mic,
+  versus 6% now). `trim.py` keeps everything, lifts stretches more than 6 dB below the loudest,
+  and carries a piece too faint to be sure of into the next one. Lifting all speech, or giving
+  the model under a second of noise, made it worse (it hears "Okay." in noise). Android's
+  `Audio.kt` does the same.
 - **Android memory.** The model's memory grows with the length of its input, so `split()` cuts
   recordings into pieces of at most 20 s. The model is stored uncompressed in the APK: it loads
   in about 1.5 s instead of 5 s.

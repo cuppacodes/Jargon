@@ -283,3 +283,17 @@ def test_phrases_are_copied_together_when_typing_is_not_possible():
     h.daemon.toggle()
     h.run_background()
     assert clipboard[-1] == "first phrase second phrase"
+
+
+def test_a_faint_piece_is_carried_into_the_next_one():
+    rng = np.random.default_rng(0)
+    faint = (0.0004 * np.sin(np.arange(2 * SAMPLE_RATE) / 5)).astype(np.float32)
+    faint += rng.normal(0, 0.0002, faint.size).astype(np.float32)
+    heard = []
+    h = Harness(recorder=FakeRecorder(audio=faint))
+    h.transcriber.transcribe = lambda audio: heard.append(audio.size) or "far away"
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    assert heard == [faint.size]
+    assert h.typed == ["far away"]

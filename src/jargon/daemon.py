@@ -13,7 +13,7 @@ from typing import Protocol
 import numpy as np
 
 from jargon.output import Output
-from jargon.trim import find_phrase_end, trim_silence
+from jargon.trim import find_phrase_end, prepare
 
 log = logging.getLogger(__name__)
 
@@ -185,9 +185,16 @@ class Daemon:
         """Transcribe queued audio in order until the end-of-dictation marker."""
         texts: list[str] = []
         failed = False
-        while (segment := segments.get()) is not None:
+        held = np.zeros(0, dtype=np.float32)  # audio too faint to be sure of, so far
+        while True:
+            segment = segments.get()
+            last = segment is None
+            if last and held.size == 0:
+                break
             try:
-                speech = trim_silence(segment)
+                audio = held if last else np.concatenate([held, segment])
+                speech = prepare(audio, last)
+                held = audio if speech is None else np.zeros(0, dtype=np.float32)
                 text = self._transcriber.transcribe(speech) if speech is not None else ""
                 if text:
                     texts.append(text)
@@ -198,6 +205,8 @@ class Daemon:
             except Exception:
                 log.exception("Transcription failed")
                 failed = True
+            if last:
+                break
         try:
             if texts and not by_phrase:
                 output(" ".join(texts))

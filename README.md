@@ -14,7 +14,7 @@ ready to paste. If you'd rather have it typed where your cursor is, turn on
 ```
 shortcut ──► jargon toggle ──TCP 127.0.0.1──► jargon daemon
                                                  │
-            mic ──► Recorder ──► trim silence ──► Transcriber ──► Output
+            mic ──► Recorder ──► even out ───► Transcriber ──► Output
                                                 (Parakeet)    (clipboard / typing)
 ```
 
@@ -248,7 +248,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `cli.py` | Commands; wires the parts together |
 | `daemon.py` | State machine: idle → recording → transcribing |
 | `audio.py` | Microphone capture |
-| `trim.py` | Loudness-based silence trimming |
+| `trim.py` | Finds speech, lifts quiet stretches, finds pauses for phrase mode |
 | `transcriber.py` | Model loading, unloading, transcription, download |
 | `output.py` | Clipboard and typing |
 | `feedback.py` | Beeps |

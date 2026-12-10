@@ -30,7 +30,7 @@ class Transcriber(private val assets: AssetManager) {
     @Synchronized
     fun transcribe(samples: FloatArray): String {
         val model = load()
-        return split(samples).filterNot(::isSilent).map { piece ->
+        return speechPieces(samples).map { piece ->
             val stream = model.createStream()
             try {
                 stream.acceptWaveform(piece, SAMPLE_RATE)
