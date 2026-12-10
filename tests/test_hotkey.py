@@ -1,6 +1,7 @@
 import pytest
 
-from jargon.hotkey import describe, describe_windows, friendly, parse
+from jargon import hotkey
+from jargon.hotkey import describe, friendly, from_gnome, parse, to_gnome
 
 
 @pytest.mark.parametrize(
@@ -26,10 +27,44 @@ def test_parse_rejects(text, reason):
         parse(text)
 
 
-def test_describe_and_friendly_round_trip():
-    assert describe("<ctrl>+<alt>+j") == "⌃⌥J"
-    assert describe("<cmd>+<shift>+<space>") == "⌘⇧SPACE"
+@pytest.mark.parametrize(
+    ("system", "names"),
+    [
+        ("mac", "Ctrl+Option+J Cmd+Shift+Space"),
+        ("windows", "Ctrl+Alt+J Win+Shift+Space"),
+        ("linux", "Ctrl+Alt+J Super+Shift+Space"),
+    ],
+)
+def test_describe_uses_each_systems_key_names(monkeypatch, system, names):
+    monkeypatch.setitem(hotkey.NAMES, "<alt>", "Option" if system == "mac" else "Alt")
+    cmd = {"mac": "Cmd", "windows": "Win", "linux": "Super"}[system]
+    monkeypatch.setitem(hotkey.NAMES, "<cmd>", cmd)
+    shown = [describe("<ctrl>+<alt>+j"), describe("<cmd>+<shift>+<space>")]
+    assert " ".join(shown) == names
     assert parse(friendly("<cmd>+<shift>+<f5>")) == "<cmd>+<shift>+<f5>"
+
+
+def test_describe_named_keys():
+    assert describe("<alt>+<f5>").endswith("+F5")
+    assert describe("<ctrl>+<shift>+<space>").endswith("+Shift+Space")
+
+
+@pytest.mark.parametrize(
+    ("ours", "gnome"),
+    [
+        ("<ctrl>+<alt>+j", "<Control><Alt>j"),
+        ("<cmd>+<shift>+<space>", "<Super><Shift>space"),
+        ("<ctrl>+<f5>", "<Control>F5"),
+    ],
+)
+def test_gnome_round_trip(ours, gnome):
+    assert to_gnome(ours) == gnome
+    assert from_gnome(gnome) == ours
+
+
+def test_from_gnome():
+    assert from_gnome("<Primary><Shift>k") == "<ctrl>+<shift>+k"
+    assert from_gnome("") == ""
 
 
 @pytest.mark.parametrize(
@@ -49,8 +84,3 @@ def test_typing_permission_name(monkeypatch, version, name):
 
     monkeypatch.setattr(platform, "mac_ver", lambda: (version, ("", "", ""), ""))
     assert typing_permission() == name
-
-
-def test_describe_windows():
-    assert describe_windows("<ctrl>+<alt>+j") == "Ctrl+Alt+J"
-    assert describe_windows("<ctrl>+<shift>+<space>") == "Ctrl+Shift+SPACE"

@@ -1,0 +1,78 @@
+"""The Windows tray menu, with a stand-in for pystray (which only installs on Windows)."""
+
+import sys
+import types
+
+import pytest
+
+from jargon import hotkey
+from jargon.config import Config
+from jargon.daemon import State
+from jargon.settings import Settings
+
+
+class Item:
+    def __init__(self, text, action, checked=None, enabled=None, default=False):
+        self.text, self.action, self.enabled = text, action, enabled
+
+    def label(self):
+        return self.text(self) if callable(self.text) else self.text
+
+
+class Menu:
+    SEPARATOR = Item("", None)
+
+    def __init__(self, *items):
+        self.items = items
+
+
+class Icon:
+    def __init__(self, name, icon, title, menu):
+        self.menu = menu
+
+    def update_menu(self):
+        pass
+
+
+@pytest.fixture
+def tray(monkeypatch):
+    stub = types.SimpleNamespace(MenuItem=Item, Menu=Menu, Icon=Icon)
+    monkeypatch.setitem(sys.modules, "pystray", stub)
+    monkeypatch.delitem(sys.modules, "jargon.tray_windows", raising=False)
+    monkeypatch.setitem(hotkey.NAMES, "<alt>", "Alt")  # as on Windows
+    from jargon.tray_windows import Tray
+
+    changes = []
+    settings = Settings(Config(), lambda config: None, lambda on: None, lambda change: None)
+    return Tray("<ctrl>+<alt>+j", lambda: None, changes.append, settings), changes
+
+
+def labels(tray):
+    return [item.label() for item in tray._icon.menu.items]
+
+
+def test_menu_matches_the_other_systems(tray):
+    tray, _ = tray
+    assert labels(tray)[:2] == [
+        "Ready — press Ctrl+Alt+J to dictate",
+        "Start dictation (Ctrl+Alt+J)",
+    ]
+    assert "Change shortcut…" in labels(tray) and labels(tray)[-1] == "Quit Jargon"
+    tray._state = State.TRANSCRIBING
+    toggle = tray._icon.menu.items[1]
+    assert toggle.enabled(toggle) is False
+
+
+def test_change_shortcut(tray):
+    tray, changes = tray
+    told = []
+    tray.ask_for_shortcut(
+        lambda text: "ctrl+shift+space" if text == "ctrl+alt+j" else None, told.append
+    )
+    assert changes == ["<ctrl>+<shift>+<space>"]
+    assert labels(tray)[1] == "Start dictation (Ctrl+Shift+Space)"
+
+    tray.ask_for_shortcut(lambda text: "ctrl+esc", told.append)  # a key Jargon can't use
+    tray.ask_for_shortcut(lambda text: None, told.append)  # cancelled
+    assert changes == ["<ctrl>+<shift>+<space>"]
+    assert len(told) == 1 and "esc" in told[0]

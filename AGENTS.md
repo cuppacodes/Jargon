@@ -57,6 +57,9 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **macOS hotkeys.** Don't watch the keyboard with pynput: if Ctrl is released before J, Option
   turns the J release into "∆", J looks stuck and Ctrl+Option alone toggles. `hotkey_macos.py`
   uses the system hotkey service, which also needs no permission. Windows still uses pynput.
+- **Same app everywhere.** The three menus have the same items, wording (`ui.py`), icons and
+  "Change shortcut…" box (native on each: an alert on macOS, zenity on Linux, tkinter on
+  Windows). Only macOS has "Permissions…", because only macOS needs one. Keep them in step.
 - **macOS keyboard layout.** Reading it off the main thread crashes the app now and then
   (`dispatch_assert_queue_fail`). pynput's `Controller()` reads it, so `make_output` creates it
   early, on the main thread.
@@ -90,8 +93,7 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
    yet tried by hand on any Linux: opening the menu with the mouse, "Change shortcut…",
    pressing Ctrl+Alt+J, a real microphone, and typing with ydotool.
 3. **NixOS.** Run `nix build` again and try the Home Manager module on a real system.
-4. **Windows shortcut.** Windows has no "Change shortcut…" menu item yet (macOS has one).
-5. **Android.** Measure speed and memory on a real phone, then add a keyboard with a mic button
+4. **Android.** Measure speed and memory on a real phone, then add a keyboard with a mic button
    that types into any app. Release builds are signed with the local debug key for now.
-6. **Phrase pause length.** It's 0.7 s (`PHRASE_PAUSE_SECONDS` in `trim.py`). It
+5. **Phrase pause length.** It's 0.7 s (`PHRASE_PAUSE_SECONDS` in `trim.py`). It
    could be longer or configurable.

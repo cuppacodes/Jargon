@@ -79,19 +79,21 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
         service = _Service(config)
     except SystemExit:  # another copy is running
         if cfg.IS_LINUX:
+            from jargon.hotkey import describe
             from jargon.notify_linux import announce
 
-            announce(autosetup.gnome_shortcut(), already_running=True)
+            shortcut = autosetup.gnome_shortcut()
+            announce(describe(shortcut) if shortcut else "", already_running=True)
         raise
 
     settings = Settings(config, service.apply_output, autosetup.set_start_at_login)
 
+    def change_hotkey(hotkey: str) -> None:
+        service.listen_for_hotkey(hotkey, settings.config.types)
+        cfg.save({"hotkey": hotkey})
+
     if cfg.IS_MACOS:
         from jargon.menubar_macos import MenuBar
-
-        def change_hotkey(hotkey: str) -> None:
-            service.listen_for_hotkey(hotkey, settings.config.types)
-            cfg.save({"hotkey": hotkey})
 
         ui = MenuBar(
             config.hotkey,
@@ -100,19 +102,27 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             settings=settings,
         )
     elif cfg.IS_LINUX:
-        from jargon.notify_linux import announce, describe_gnome
+        from jargon.hotkey import describe
+        from jargon.notify_linux import announce
         from jargon.tray_linux import Tray
 
         ui = Tray(
-            lambda: describe_gnome(autosetup.gnome_shortcut()),
+            autosetup.gnome_shortcut,
             on_toggle=service.daemon.toggle,
+            on_change_hotkey=autosetup.set_gnome_shortcut,
             settings=settings,
         )
-        announce(autosetup.gnome_shortcut())
+        shortcut = autosetup.gnome_shortcut()
+        announce(describe(shortcut) if shortcut else "")
     else:
         from jargon.tray_windows import Tray
 
-        ui = Tray(config.hotkey, on_toggle=service.daemon.toggle, settings=settings)
+        ui = Tray(
+            config.hotkey,
+            on_toggle=service.daemon.toggle,
+            on_change_hotkey=change_hotkey,
+            settings=settings,
+        )
     service.on_state_change = ui.show
     service.on_output = ui.show_result
     service.listen_for_hotkey(config.hotkey, config.types)

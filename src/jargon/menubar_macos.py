@@ -1,14 +1,17 @@
-"""macOS menu-bar icon: state, last result, shortcut, permissions and Quit."""
+"""macOS menu-bar icon: state, last result, settings, shortcut, permissions and Quit."""
 
 from __future__ import annotations
 
+import io
 from collections.abc import Callable
 
 from AppKit import (
     NSAlert,
     NSApplication,
     NSApplicationActivationPolicyAccessory,
+    NSImage,
     NSMakeRect,
+    NSMakeSize,
     NSMenu,
     NSMenuItem,
     NSStatusBar,
@@ -16,15 +19,14 @@ from AppKit import (
     NSVariableStatusItemLength,
     NSWorkspace,
 )
-from Foundation import NSURL, NSObject
+from Foundation import NSURL, NSData, NSObject
 from PyObjCTools import AppHelper
 
+from jargon import ui
 from jargon.daemon import State
 from jargon.hotkey import describe, friendly, may_type, parse, typing_permission
 from jargon.settings import AUTO_TYPE, KEYS, LABELS, Settings
 
-ICONS = {State.IDLE: "🎙", State.RECORDING: "🔴", State.TRANSCRIBING: "⏳"}
-RESULTS = {"copied": "Copied — press ⌘V to paste", "typed": "Typed"}
 SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security"
 PANES = {"Accessibility": "?Privacy_Accessibility"}
 OK = 1000  # NSAlertFirstButtonReturn
@@ -72,6 +74,7 @@ class MenuBar:
         _Actions.menubar = self
         self._actions = _Actions.alloc().init()
         self._item = NSStatusBar.systemStatusBar().statusItemWithLength_(NSVariableStatusItemLength)
+        self._icons = {state: _menu_bar_image(state) for state in State}
 
         menu = NSMenu.alloc().init()
         menu.setAutoenablesItems_(False)
@@ -83,10 +86,10 @@ class MenuBar:
         for tag, item in enumerate(self._setting_items.values()):
             item.setTag_(tag)
         menu.addItem_(NSMenuItem.separatorItem())
-        self._add(menu, "Change shortcut…", "changeShortcut:")
+        self._add(menu, ui.CHANGE_SHORTCUT, "changeShortcut:")
         self._add(menu, "Permissions…", "permissions:")
         menu.addItem_(NSMenuItem.separatorItem())
-        self._add(menu, "Quit Jargon", "quit:", "q")
+        self._add(menu, ui.QUIT, "quit:", "q")
         self._item.setMenu_(menu)
         self._refresh()
 
@@ -96,7 +99,7 @@ class MenuBar:
         AppHelper.callAfter(self._set, state=state)
 
     def show_result(self, how: str) -> None:
-        AppHelper.callAfter(self._set, result=RESULTS.get(how, ""))
+        AppHelper.callAfter(self._set, result=ui.RESULTS.get(how, ""))
 
     def run(self) -> None:
         """Run the macOS event loop on the main thread until Quit."""
@@ -114,18 +117,13 @@ class MenuBar:
     def ask_for_shortcut(self) -> None:
         field = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 240, 24))
         field.setStringValue_(friendly(self._hotkey))
-        answer = self._alert(
-            "Change shortcut",
-            "Type modifiers and a key joined by +, e.g. ctrl+option+j or cmd+shift+space.",
-            ["Save", "Cancel"],
-            accessory=field,
-        )
+        answer = self._alert(ui.ASK_TITLE, ui.ASK_TEXT, [ui.SAVE, ui.CANCEL], accessory=field)
         if answer != OK:
             return
         try:
             hotkey = parse(field.stringValue())
         except ValueError as e:
-            self._alert("That shortcut didn't work", str(e), ["OK"])
+            self._alert(ui.REJECTED, str(e), ["OK"])
             return
         self._on_change_hotkey(hotkey)
         self._hotkey = hotkey
@@ -157,16 +155,10 @@ class MenuBar:
         self._refresh()
 
     def _refresh(self) -> None:
-        key = describe(self._hotkey)
-        status = {
-            State.IDLE: self._result or f"Ready — press {key} to dictate",
-            State.RECORDING: f"Recording… press {key} to stop",
-            State.TRANSCRIBING: "Transcribing…",
-        }[self._state]
-        self._item.button().setTitle_(ICONS[self._state])
-        self._status.setTitle_(status)
-        verb = "Stop" if self._state is State.RECORDING else "Start"
-        self._toggle.setTitle_(f"{verb} dictation  ({key})")
+        shortcut = describe(self._hotkey)
+        self._item.button().setImage_(self._icons[self._state])
+        self._status.setTitle_(ui.status(self._state, self._result, shortcut))
+        self._toggle.setTitle_(ui.toggle_label(self._state, shortcut))
         self._toggle.setEnabled_(self._state is not State.TRANSCRIBING)
         for key, item in self._setting_items.items():
             item.setEnabled_(self._settings.is_available(key))
@@ -189,3 +181,15 @@ class MenuBar:
         if accessory is not None:
             alert.setAccessoryView_(accessory)
         return alert.runModal()
+
+
+def _menu_bar_image(state: State) -> NSImage:
+    """The same microphone as on Windows and Linux. Idle is a template: macOS tints it."""
+    template = state is State.IDLE
+    png = io.BytesIO()
+    ui.microphone("#000000" if template else ui.COLOURS[state], 36).save(png, "PNG")
+    data = png.getvalue()
+    image = NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(data, len(data)))
+    image.setSize_(NSMakeSize(18, 18))
+    image.setTemplate_(template)
+    return image

@@ -83,11 +83,20 @@ def _gsettings(*args: str) -> str:
 
 
 def gnome_shortcut() -> str:
-    """The shortcut GNOME has for Jargon, e.g. '<Control><Alt>j'; empty if there is none."""
+    """The shortcut GNOME has for Jargon, e.g. '<ctrl>+<alt>+j'; empty if there is none."""
+    from jargon.hotkey import from_gnome
+
     try:
-        return _gsettings("get", GNOME_KEY, "binding").strip("'")
-    except (OSError, subprocess.CalledProcessError):
-        return ""  # not GNOME
+        return from_gnome(_gsettings("get", GNOME_KEY, "binding").strip("'"))
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return ""  # not GNOME, or a key Jargon can't name
+
+
+def set_gnome_shortcut(hotkey: str) -> None:
+    """Change Jargon's GNOME shortcut, as Settings > Keyboard would."""
+    from jargon.hotkey import to_gnome
+
+    _gsettings("set", GNOME_KEY, "binding", to_gnome(hotkey))
 
 
 def _set_login_linux(on: bool) -> None:

@@ -3,28 +3,61 @@
 from __future__ import annotations
 
 import logging
-import re
+import os
 import shutil
 import subprocess
 
+from jargon import ui
+
 log = logging.getLogger(__name__)
 
-KEY_NAMES = {"control": "Ctrl", "primary": "Ctrl"}
+
+def announce(shortcut: str, already_running: bool = False) -> None:
+    """Say that Jargon is running and how to use it. shortcut: e.g. 'Ctrl+Alt+J', or empty."""
+    _notify(
+        "Jargon is already running" if already_running else ui.RUNNING, ui.how_to_dictate(shortcut)
+    )
 
 
-def describe_gnome(binding: str) -> str:
-    """'<Control><Alt>j' -> 'Ctrl+Alt+J'."""
-    mods = re.findall(r"<(\w+)>", binding)
-    key = re.sub(r"<\w+>", "", binding)
-    names = [KEY_NAMES.get(m.lower(), m.capitalize()) for m in mods]
-    return "+".join([*names, key.capitalize()])
+def ask(title: str, text: str, answer: str) -> str | None:
+    """A GNOME box with a line of help and a text box; None if cancelled."""
+    try:
+        result = subprocess.run(
+            [
+                "zenity",
+                "--entry",
+                f"--title={title}",
+                f"--text={text}",
+                f"--entry-text={answer}",
+                f"--ok-label={ui.SAVE}",
+                f"--cancel-label={ui.CANCEL}",
+            ],
+            capture_output=True,
+            text=True,
+            env=system_env(),
+        )
+    except OSError as e:
+        log.warning("Could not ask for a shortcut: %s", e)
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
 
 
-def announce(binding: str, already_running: bool = False) -> None:
-    """Say that Jargon is running and, if a GNOME shortcut is set, how to use it."""
-    title = "Jargon is already running" if already_running else "Jargon is running"
-    body = f"Press {describe_gnome(binding)} to dictate." if binding else ""
-    _notify(title, body)
+def tell(title: str, text: str) -> None:
+    try:
+        subprocess.run(
+            ["zenity", "--error", f"--title={title}", f"--text={text}"], env=system_env()
+        )
+    except OSError:
+        _notify(title, text)
+
+
+def system_env() -> dict[str, str]:
+    """The environment for the desktop's own programs: the packaged app's libraries are not."""
+    env = dict(os.environ)
+    env.pop("LD_LIBRARY_PATH", None)
+    if original := env.get("LD_LIBRARY_PATH_ORIG"):
+        env["LD_LIBRARY_PATH"] = original
+    return env
 
 
 def explain_typing() -> None:

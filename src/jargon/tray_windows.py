@@ -1,15 +1,16 @@
-"""Windows system-tray icon: state, last result, phrase mode and Quit (like the macOS menu bar)."""
+"""Windows system-tray icon: state, last result, settings, shortcut and Quit (as on macOS)."""
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 
 import pystray
 
+from jargon import ui
 from jargon.daemon import State
-from jargon.hotkey import describe_windows
+from jargon.hotkey import describe, friendly, parse
 from jargon.settings import KEYS, LABELS, Settings
-from jargon.tray_icon import COLOURS, RESULTS, STATUS, microphone
 
 
 class Tray:
@@ -17,14 +18,17 @@ class Tray:
         self,
         hotkey: str,
         on_toggle: Callable[[], None],
+        on_change_hotkey: Callable[[str], None],
         settings: Settings,
     ) -> None:
         self._on_toggle = on_toggle
+        self._on_change_hotkey = on_change_hotkey
         self._settings = settings
-        self._shortcut = describe_windows(hotkey)
+        self._hotkey = hotkey
         self._state = State.IDLE
         self._result = ""
-        self._images = {state: microphone(colour) for state, colour in COLOURS.items()}
+        self._asking = threading.Lock()  # one Change shortcut box at a time
+        self._images = {state: ui.microphone(colour) for state, colour in ui.COLOURS.items()}
 
         item = pystray.MenuItem
         self._icon = pystray.Icon(
@@ -33,11 +37,18 @@ class Tray:
             "Jargon",
             menu=pystray.Menu(
                 item(lambda _: self._status(), None, enabled=False),
-                item(lambda _: self._toggle_label(), lambda: self._on_toggle(), default=True),
+                item(
+                    lambda _: ui.toggle_label(self._state, describe(self._hotkey)),
+                    lambda: self._on_toggle(),
+                    enabled=lambda _: self._state is not State.TRANSCRIBING,
+                    default=True,
+                ),
                 pystray.Menu.SEPARATOR,
                 *(self._setting_item(key) for key in KEYS),
                 pystray.Menu.SEPARATOR,
-                item("Quit Jargon", lambda: self._icon.stop()),
+                item(ui.CHANGE_SHORTCUT, lambda: self._ask_in_background()),
+                pystray.Menu.SEPARATOR,
+                item(ui.QUIT, lambda: self._icon.stop()),
             ),
         )
 
@@ -51,7 +62,7 @@ class Tray:
         self._refresh()
 
     def show_result(self, how: str) -> None:
-        self._result = RESULTS.get(how, "")
+        self._result = ui.RESULTS.get(how, "")
         self._refresh()
 
     def run(self) -> None:
@@ -59,18 +70,40 @@ class Tray:
 
         def setup(icon: pystray.Icon) -> None:
             icon.visible = True
-            icon.notify(f"Press {self._shortcut} to dictate.", "Jargon is running")
+            icon.notify(ui.how_to_dictate(describe(self._hotkey)), ui.RUNNING)
 
         self._icon.run(setup)
 
+    def ask_for_shortcut(self, ask: Callable[[str], str | None], tell: Callable[[str], None]):
+        """ask: shows the Change shortcut box with some text in it; None if cancelled."""
+        answer = ask(friendly(self._hotkey))
+        if answer is None:
+            return
+        try:
+            hotkey = parse(answer)
+        except ValueError as e:
+            tell(str(e))
+            return
+        self._on_change_hotkey(hotkey)
+        self._hotkey = hotkey
+        self._refresh()
+
     # Internals.
 
-    def _status(self) -> str:
-        return self._result if self._state is State.IDLE and self._result else STATUS[self._state]
+    def _ask_in_background(self) -> None:
+        """The box has its own window, so it must not hold up the tray's."""
 
-    def _toggle_label(self) -> str:
-        verb = "Start" if self._state is State.IDLE else "Stop"
-        return f"{verb} dictation ({self._shortcut})"
+        def run() -> None:
+            if self._asking.acquire(blocking=False):
+                try:
+                    self.ask_for_shortcut(_ask, _tell)
+                finally:
+                    self._asking.release()
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _status(self) -> str:
+        return ui.status(self._state, self._result, describe(self._hotkey))
 
     def _setting_item(self, key: str) -> pystray.MenuItem:
         return pystray.MenuItem(
@@ -83,3 +116,51 @@ class Tray:
     def _refresh(self) -> None:
         self._icon.title = f"Jargon — {self._status()}"
         self._icon.update_menu()
+
+
+def _ask(text: str) -> str | None:
+    """A small window like the macOS one: a line of help, a text box, Save and Cancel."""
+    import tkinter as tk
+    from tkinter import ttk
+
+    root = tk.Tk()
+    root.title(ui.ASK_TITLE)
+    root.resizable(False, False)
+    root.attributes("-topmost", True)
+    answer: list[str] = []
+    frame = ttk.Frame(root, padding=16)
+    frame.pack()
+    ttk.Label(frame, text=ui.ASK_TEXT, wraplength=320).pack(anchor="w")
+    entry = ttk.Entry(frame, width=40)
+    entry.insert(0, text)
+    entry.pack(fill="x", pady=12)
+    buttons = ttk.Frame(frame)
+    buttons.pack(anchor="e")
+
+    def save(_event: object = None) -> None:
+        answer.append(entry.get())
+        root.destroy()
+
+    ttk.Button(buttons, text=ui.SAVE, command=save, default="active").pack(side="left")
+    ttk.Button(buttons, text=ui.CANCEL, command=root.destroy).pack(side="left", padx=(8, 0))
+    root.bind("<Return>", save)
+    root.bind("<Escape>", lambda _: root.destroy())
+    root.update_idletasks()
+    x = (root.winfo_screenwidth() - root.winfo_reqwidth()) // 2
+    y = (root.winfo_screenheight() - root.winfo_reqheight()) // 3
+    root.geometry(f"+{x}+{y}")
+    entry.focus_force()
+    entry.select_range(0, "end")
+    root.mainloop()
+    return answer[0] if answer else None
+
+
+def _tell(problem: str) -> None:
+    import tkinter as tk
+    from tkinter import messagebox
+
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    messagebox.showerror(ui.REJECTED, problem, parent=root)
+    root.destroy()

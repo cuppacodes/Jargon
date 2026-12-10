@@ -17,7 +17,7 @@ dependencies = [
     "pyobjc-framework-ServiceManagement>=10; sys_platform == 'darwin'",  # login item
     "pystray>=0.19; sys_platform == 'win32'",  # tray icon
     "dbus-fast>=2.20; sys_platform == 'linux'",  # top-bar icon
-    "pillow>=10; sys_platform == 'win32' or sys_platform == 'linux'",  # tray icon image
+    "pillow>=10",  # menu-bar/tray and app icons
 ]
 
 [project.scripts]

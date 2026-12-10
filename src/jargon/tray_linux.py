@@ -1,4 +1,4 @@
-"""Linux top-bar icon: state, last result, phrase mode, shortcut and Quit (like the macOS menu bar).
+"""Linux top-bar icon: state, last result, settings, shortcut and Quit (as on macOS).
 
 Speaks the two D-Bus interfaces desktops use for this, StatusNotifierItem (the icon) and
 dbusmenu (its menu). Ubuntu shows them out of the box; plain GNOME needs the AppIndicator
@@ -9,17 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
-import subprocess
 from collections.abc import Callable
 
 from dbus_fast import Message, MessageType, Variant
 from dbus_fast.aio import MessageBus
 
+from jargon import notify_linux, ui
 from jargon.daemon import State
-from jargon.notify_linux import explain_typing
+from jargon.hotkey import describe, friendly, parse
 from jargon.settings import AUTO_TYPE, KEYS, LABELS, Settings
-from jargon.tray_icon import COLOURS, RESULTS, STATUS, microphone
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +35,7 @@ SETTINGS = dict(enumerate(KEYS, start=10))
 
 def pixmap(colour: str, size: int) -> list:
     """The microphone as StatusNotifierItem wants it: width, height, ARGB bytes."""
-    rgba = microphone(colour, size).tobytes()
+    rgba = ui.microphone(colour, size).tobytes()
     argb = bytearray(len(rgba))
     argb[0::4], argb[1::4], argb[2::4], argb[3::4] = rgba[3::4], rgba[0::4], rgba[1::4], rgba[2::4]
     return [size, size, bytes(argb)]
@@ -46,18 +44,20 @@ def pixmap(colour: str, size: int) -> list:
 class Tray:
     def __init__(
         self,
-        shortcut: Callable[[], str],
+        hotkey: Callable[[], str],
         on_toggle: Callable[[], None],
+        on_change_hotkey: Callable[[str], None],
         settings: Settings,
     ) -> None:
-        """shortcut: reads the current one, e.g. 'Ctrl+Alt+J' (GNOME may change it any time)."""
-        self._read_shortcut = shortcut
-        self._shortcut = shortcut()
+        """hotkey: reads the current one, e.g. '<ctrl>+<alt>+j' (GNOME may change it any time)."""
+        self._read_hotkey = hotkey
+        self._hotkey = hotkey()
         self._on_toggle = on_toggle
+        self._on_change_hotkey = on_change_hotkey
         self._settings = settings
         self._state = State.IDLE
         self._result = ""
-        self._icons = {s: [pixmap(c, size) for size in (24, 48)] for s, c in COLOURS.items()}
+        self._icons = {s: [pixmap(c, size) for size in (24, 48)] for s, c in ui.COLOURS.items()}
         self._loop = asyncio.new_event_loop()
         self._quit = asyncio.Event()
         self._bus: MessageBus | None = None
@@ -68,7 +68,7 @@ class Tray:
         self._loop.call_soon_threadsafe(self._set_state, state)
 
     def show_result(self, how: str) -> None:
-        self._loop.call_soon_threadsafe(self._set_result, RESULTS.get(how, ""))
+        self._loop.call_soon_threadsafe(self._set_result, ui.RESULTS.get(how, ""))
 
     def run(self) -> None:
         """Show the icon and block until Quit."""
@@ -142,18 +142,17 @@ class Tray:
             }
 
         line = {"type": Variant("s", "separator")}
-        status = self._result if self._state is State.IDLE and self._result else STATUS[self._state]
-        verb = "Stop" if self._state is State.RECORDING else "Start"
-        keys = f" ({self._shortcut})" if self._shortcut else ""
+        shortcut = describe(self._hotkey) if self._hotkey else ""
+        toggle = ui.toggle_label(self._state, shortcut)
         return {
-            STATUS_LINE: entry(status, enabled=False),
-            TOGGLE: entry(f"{verb} dictation{keys}", self._state is not State.TRANSCRIBING),
+            STATUS_LINE: entry(ui.status(self._state, self._result, shortcut), enabled=False),
+            TOGGLE: entry(toggle, self._state is not State.TRANSCRIBING),
             LINE_1: line,
             **{i: checkbox(key) for i, key in SETTINGS.items()},
             LINE_2: line,
-            CHANGE_SHORTCUT: entry("Change shortcut…"),
+            CHANGE_SHORTCUT: entry(ui.CHANGE_SHORTCUT),
             LINE_3: line,
-            QUIT: entry("Quit Jargon"),
+            QUIT: entry(ui.QUIT),
         }
 
     def _properties(self, interface: str) -> dict[str, Variant]:
@@ -227,9 +226,9 @@ class Tray:
         return None
 
     def _update_shortcut(self) -> None:
-        shortcut = self._read_shortcut()
-        if shortcut != self._shortcut:
-            self._shortcut = shortcut
+        hotkey = self._read_hotkey()
+        if hotkey != self._hotkey:
+            self._hotkey = hotkey
             self._refresh_menu()
 
     def _on_event(self, entry_id: int, event: str) -> None:
@@ -241,20 +240,23 @@ class Tray:
             self._settings.flip(key)
             self._refresh_menu()
             if key == AUTO_TYPE and self._settings.is_on(key):
-                self._loop.run_in_executor(None, explain_typing)
+                self._loop.run_in_executor(None, notify_linux.explain_typing)
         elif entry_id == CHANGE_SHORTCUT:
-            open_keyboard_settings()
+            self._loop.run_in_executor(None, self.ask_for_shortcut)
         elif entry_id == QUIT:
             self._quit.set()
 
-
-def open_keyboard_settings() -> None:
-    """GNOME owns the shortcut: Keyboard > View and Customise Shortcuts > Custom Shortcuts."""
-    env = dict(os.environ)
-    env.pop("LD_LIBRARY_PATH", None)  # the packaged app's libraries are not for other programs
-    if original := env.get("LD_LIBRARY_PATH_ORIG"):
-        env["LD_LIBRARY_PATH"] = original
-    try:
-        subprocess.Popen(["gnome-control-center", "keyboard"], env=env, start_new_session=True)
-    except OSError as e:
-        log.warning("Could not open keyboard settings: %s", e)
+    def ask_for_shortcut(self) -> None:
+        """The Change shortcut box (runs outside the event loop: it waits for the user)."""
+        answer = notify_linux.ask(
+            ui.ASK_TITLE, ui.ASK_TEXT, friendly(self._hotkey or "<ctrl>+<alt>+j")
+        )
+        if answer is None:
+            return
+        try:
+            hotkey = parse(answer)
+            self._on_change_hotkey(hotkey)
+        except Exception as e:  # a bad shortcut, or GNOME refused it
+            notify_linux.tell(ui.REJECTED, str(e))
+            return
+        self._loop.call_soon_threadsafe(self._update_shortcut)

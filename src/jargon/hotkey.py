@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 import platform
+import re
 from collections.abc import Callable
 
-from jargon.config import IS_MACOS
+from jargon.config import IS_MACOS, IS_WINDOWS
 
 log = logging.getLogger(__name__)
 
-# Friendly names people type -> pynput's names, and how macOS shows each modifier.
+# Names people type -> pynput's names.
 MODIFIERS = {
     "ctrl": "<ctrl>",
     "control": "<ctrl>",
@@ -19,10 +20,19 @@ MODIFIERS = {
     "opt": "<alt>",
     "cmd": "<cmd>",
     "command": "<cmd>",
+    "super": "<cmd>",
+    "win": "<cmd>",
     "shift": "<shift>",
 }
-MAC_SYMBOLS = {"<ctrl>": "⌃", "<alt>": "⌥", "<shift>": "⇧", "<cmd>": "⌘"}
+# How each system names its modifier keys.
+NAMES = {
+    "<ctrl>": "Ctrl",
+    "<alt>": "Option" if IS_MACOS else "Alt",
+    "<shift>": "Shift",
+    "<cmd>": "Cmd" if IS_MACOS else "Win" if IS_WINDOWS else "Super",
+}
 NAMED_KEYS = {"space", *(f"f{n}" for n in range(1, 13))}
+GNOME_NAMES = {"<ctrl>": "<Control>", "<alt>": "<Alt>", "<shift>": "<Shift>", "<cmd>": "<Super>"}
 
 
 def listen(hotkey: str, callback: Callable[[], None], types: bool) -> Callable[[], None]:
@@ -45,37 +55,53 @@ def listen(hotkey: str, callback: Callable[[], None], types: bool) -> Callable[[
 
 
 def parse(text: str) -> str:
-    """'ctrl+option+j' -> '<ctrl>+<alt>+j'. Raises ValueError with a readable reason."""
+    """'ctrl+alt+j' -> '<ctrl>+<alt>+j'. Raises ValueError with a readable reason."""
     parts = [p.strip().lower() for p in text.replace(" ", "").split("+") if p.strip()]
     if len(parts) < 2:
-        raise ValueError("Use at least one modifier and a key, e.g. ctrl+option+j")
+        raise ValueError(f"Use at least one modifier and a key, e.g. {example()}.")
     *mods, key = parts
     unknown = [m for m in mods if m not in MODIFIERS]
     if unknown:
-        raise ValueError(f"Unknown modifier '{unknown[0]}'; use ctrl, option, cmd or shift")
+        names = ", ".join(n.lower() for n in NAMES.values())
+        raise ValueError(f"Unknown modifier '{unknown[0]}'. Use {names}.")
     if not (len(key) == 1 and key.isalnum()) and key not in NAMED_KEYS:
-        raise ValueError(f"Unknown key '{key}'; use a letter, digit, space or F1-F12")
+        raise ValueError(f"Unknown key '{key}'. Use a letter, digit, space or F1-F12.")
     named = f"<{key}>" if key in NAMED_KEYS else key
     return "+".join([*dict.fromkeys(MODIFIERS[m] for m in mods), named])
 
 
 def describe(hotkey: str) -> str:
-    """'<ctrl>+<alt>+j' -> '⌃⌥J', the way macOS menus show shortcuts."""
+    """'<ctrl>+<alt>+j' -> 'Ctrl+Alt+J' ('Ctrl+Option+J' on macOS)."""
     *mods, key = hotkey.split("+")
-    return "".join(MAC_SYMBOLS.get(m, m) for m in mods) + key.strip("<>").upper()
-
-
-def describe_windows(hotkey: str) -> str:
-    """'<ctrl>+<alt>+j' -> 'Ctrl+Alt+J', the way Windows menus show shortcuts."""
-    *mods, key = hotkey.split("+")
-    return "+".join([*(m.strip("<>").capitalize() for m in mods), key.strip("<>").upper()])
+    return "+".join([*(NAMES.get(m, m) for m in mods), key.strip("<>").capitalize()])
 
 
 def friendly(hotkey: str) -> str:
-    """'<ctrl>+<alt>+j' -> 'ctrl+option+j', for editing."""
-    names = {"<ctrl>": "ctrl", "<alt>": "option", "<cmd>": "cmd", "<shift>": "shift"}
+    """'<ctrl>+<alt>+j' -> 'ctrl+alt+j', for typing into the Change shortcut box."""
+    return describe(hotkey).lower()
+
+
+def example() -> str:
+    return " or ".join(friendly(h) for h in ("<ctrl>+<alt>+j", "<ctrl>+<shift>+<space>"))
+
+
+def to_gnome(hotkey: str) -> str:
+    """'<ctrl>+<alt>+j' -> '<Control><Alt>j', the way GNOME stores shortcuts."""
     *mods, key = hotkey.split("+")
-    return "+".join([*(names.get(m, m) for m in mods), key.strip("<>")])
+    key = key.strip("<>")
+    return "".join(GNOME_NAMES[m] for m in mods) + (
+        key.upper() if key[0] == "f" and key[1:] else key
+    )
+
+
+def from_gnome(binding: str) -> str:
+    """'<Control><Alt>j' -> '<ctrl>+<alt>+j'; empty if GNOME has no shortcut for Jargon."""
+    mods = re.findall(r"<(\w+)>", binding)
+    key = re.sub(r"<\w+>", "", binding).lower()
+    if not key:
+        return ""
+    gnome = {"control": "ctrl", "primary": "ctrl", "alt": "alt", "shift": "shift", "super": "cmd"}
+    return parse("+".join([*(gnome.get(m.lower(), m.lower()) for m in mods), key]))
 
 
 def typing_permission() -> str:

@@ -7,25 +7,13 @@ from jargon.config import Config
 
 
 @pytest.mark.parametrize(
-    ("binding", "expected"),
-    [
-        ("<Control><Alt>j", "Ctrl+Alt+J"),
-        ("<Primary><Shift>space", "Ctrl+Shift+Space"),
-        ("<Super>F5", "Super+F5"),
-    ],
-)
-def test_describe_gnome(binding, expected):
-    assert notify_linux.describe_gnome(binding) == expected
-
-
-@pytest.mark.parametrize(
     ("already_running", "title"),
     [(False, "Jargon is running"), (True, "Jargon is already running")],
 )
 def test_announce(monkeypatch, already_running, title):
     shown = []
     monkeypatch.setattr(subprocess, "run", lambda cmd, **_: shown.append(cmd[-2:]))
-    notify_linux.announce("<Control><Alt>j", already_running)
+    notify_linux.announce("Ctrl+Alt+J", already_running)
     assert shown == [[title, "Press Ctrl+Alt+J to dictate."]]
 
 
@@ -50,4 +38,16 @@ def test_missing_notify_send_is_harmless(monkeypatch):
         raise FileNotFoundError("notify-send")
 
     monkeypatch.setattr(subprocess, "run", missing)
-    notify_linux.announce("<Control><Alt>j")
+    notify_linux.announce("Ctrl+Alt+J")
+
+
+def test_ask_returns_the_answer_or_none(monkeypatch):
+    answers = iter([(0, "ctrl+shift+k\n"), (1, "")])
+
+    def zenity(cmd, **_):
+        code, out = next(answers)
+        return subprocess.CompletedProcess(cmd, code, out, "")
+
+    monkeypatch.setattr(subprocess, "run", zenity)
+    assert notify_linux.ask("Change shortcut", "Type…", "ctrl+alt+j") == "ctrl+shift+k"
+    assert notify_linux.ask("Change shortcut", "Type…", "ctrl+alt+j") is None

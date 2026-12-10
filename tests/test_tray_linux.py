@@ -16,12 +16,16 @@ class Desk:
     """Plays the desktop: sends the tray the requests a top bar would."""
 
     def __init__(self):
-        self.keys, self.saved, self.toggles = "Ctrl+Alt+J", {}, []
+        self.keys, self.saved, self.toggles = "<ctrl>+<alt>+j", {}, []
         self.tray = tl.Tray(
             lambda: self.keys,
             on_toggle=lambda: self.toggles.append(1),
+            on_change_hotkey=self.change,
             settings=Settings(Config(), lambda config: None, lambda on: None, self.saved.update),
         )
+
+    def change(self, hotkey):
+        self.keys = hotkey
 
     def call(self, member, signature="", body=(), interface=tl.MENU, path=tl.MENU_PATH):
         message = Message(
@@ -66,7 +70,7 @@ def test_menu_follows_the_dictation():
     assert desk.prop(tl.TOGGLE, "label") == "Stop dictation (Ctrl+Alt+J)"
     desk.tray._set_state(State.TRANSCRIBING)
     assert desk.prop(tl.TOGGLE, "enabled") is False
-    desk.tray._set_result(tl.RESULTS["copied"])
+    desk.tray._set_result(tl.ui.RESULTS["copied"])
     desk.tray._set_state(State.IDLE)
     assert desk.prop(tl.STATUS_LINE, "label") == "Copied — press Ctrl+V to paste"
 
@@ -93,14 +97,30 @@ def test_turning_on_auto_type_explains_what_it_needs(monkeypatch):
     monkeypatch.setattr(desk.tray._loop, "run_in_executor", lambda _, job: jobs.append(job))
     desk.click(AUTO_TYPE)
     desk.click(AUTO_TYPE)  # off again: nothing to explain
-    assert jobs == [tl.explain_typing]
+    assert jobs == [tl.notify_linux.explain_typing]
 
 
 def test_menu_shows_a_shortcut_changed_in_gnome():
     desk = Desk()
-    desk.keys = "Super+D"
+    desk.keys = "<cmd>+d"
     desk.call("AboutToShow", "i", [0])
     assert desk.prop(tl.TOGGLE, "label") == "Start dictation (Super+D)"
+
+
+def test_change_shortcut_asks_and_tells_gnome(monkeypatch):
+    desk, asked, told = Desk(), [], []
+    answers = iter(["ctrl+shift+k", "ctrl+esc", None])
+    monkeypatch.setattr(tl.notify_linux, "ask", lambda *a: asked.append(a) or next(answers))
+    monkeypatch.setattr(tl.notify_linux, "tell", lambda *a: told.append(a))
+    monkeypatch.setattr(desk.tray._loop, "call_soon_threadsafe", lambda job: job())
+    desk.tray.ask_for_shortcut()
+    assert asked[0] == (tl.ui.ASK_TITLE, tl.ui.ASK_TEXT, "ctrl+alt+j")
+    assert desk.keys == "<ctrl>+<shift>+k"
+    assert desk.prop(tl.TOGGLE, "label") == "Start dictation (Ctrl+Shift+K)"
+    desk.tray.ask_for_shortcut()  # a key Jargon can't use
+    assert told[0][0] == tl.ui.REJECTED and desk.keys == "<ctrl>+<shift>+k"
+    desk.tray.ask_for_shortcut()  # cancelled
+    assert len(told) == 1 and desk.keys == "<ctrl>+<shift>+k"
 
 
 def test_quit():

@@ -26,13 +26,17 @@ for package in ("onnx_asr", "onnxruntime", *(["dbus_fast"] if is_linux else []))
 runtime_hooks = []
 icon = None
 if is_mac:
+    from jargon.ui import app_icon
+
     hiddenimports += ["pynput.keyboard._darwin", "pynput.mouse._darwin"]
+    icon = os.path.join(workpath, "jargon.png")  # PyInstaller turns it into an .icns
+    app_icon(1024).save(icon)
 elif is_windows:
-    from jargon.tray_icon import microphone
+    from jargon.ui import app_icon
 
     hiddenimports += ["pynput.keyboard._win32", "pynput.mouse._win32", "pystray._win32"]
     icon = os.path.join(workpath, "jargon.ico")
-    microphone("#2563eb", size=256).save(icon, sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
+    app_icon(256).save(icon, sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
 else:
     binaries += [
         (os.environ["JARGON_PORTAUDIO"], "."),
@@ -46,7 +50,7 @@ a = Analysis(
     binaries=binaries,
     hiddenimports=hiddenimports,
     runtime_hooks=runtime_hooks,
-    excludes=["tkinter"],
+    excludes=[] if is_windows else ["tkinter"],  # Windows draws its Change shortcut box with it
 )
 pyz = PYZ(a.pure)
 exe = EXE(
@@ -64,6 +68,7 @@ if is_mac:
     BUNDLE(
         app_dir,
         name="Jargon.app",
+        icon=icon,
         bundle_identifier="com.cuppacodes.jargon",
         info_plist={
             "CFBundleName": "Jargon",
