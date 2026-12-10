@@ -63,10 +63,12 @@ class Daemon:
         on_state_change: Callable[[State], None] = lambda state: None,
         phrase_mode: bool = False,
         on_dictation: Callable[[str], None] = lambda text: None,
+        text_steps: Callable[[], Callable[[str], str]] = lambda: lambda text: text,
     ) -> None:
         """phrase_mode: transcribe and output each phrase when the speaker pauses.
 
         on_dictation: called with the whole text of each dictation, once it is delivered.
+        text_steps: makes, when a recording starts, what to do to its text (e.g. vocabulary).
         """
         self._recorder = recorder
         self._transcriber = transcriber
@@ -78,6 +80,7 @@ class Daemon:
         self._on_state_change = on_state_change
         self._phrase_mode = phrase_mode
         self._on_dictation = on_dictation
+        self._text_steps = text_steps
 
         self._lock = threading.Lock()
         self._state = State.IDLE
@@ -87,7 +90,8 @@ class Daemon:
         self._unsplit = np.zeros(0, dtype=np.float32)  # audio not yet queued as a phrase
         self._segments: queue.Queue[np.ndarray | None] = queue.Queue()
         self._worker_running = False
-        self._recording_output = (output, phrase_mode)  # fixed for the length of a recording
+        # Fixed for the length of a recording: where the text goes, and what is done to it.
+        self._recording_output = (output, phrase_mode, lambda text: text)
 
     @property
     def state(self) -> State:
@@ -132,7 +136,12 @@ class Daemon:
         self._background(self._preload)
         self._unsplit = np.zeros(0, dtype=np.float32)
         self._segments = queue.Queue()
-        self._recording_output = (self._output, self._phrase_mode)
+        try:
+            steps = self._text_steps()
+        except Exception:
+            log.exception("Could not read the vocabulary or styles; using plain text")
+            steps = lambda text: text  # noqa: E731
+        self._recording_output = (self._output, self._phrase_mode, steps)
         if self._phrase_mode:
             self._background(lambda rid=self._recording_id: self._watch_for_pauses(rid))
         self._max_timer = self._timer(self._max_record_seconds, self._auto_stop, self._recording_id)
@@ -159,8 +168,10 @@ class Daemon:
         self._segments.put(segment)
         if not self._worker_running:
             self._worker_running = True
-            output, by_phrase = self._recording_output
-            self._background(lambda q=self._segments: self._transcribe_all(q, output, by_phrase))
+            output, by_phrase, steps = self._recording_output
+            self._background(
+                lambda q=self._segments: self._transcribe_all(q, output, by_phrase, steps)
+            )
 
     def _auto_stop(self, recording_id: int) -> None:
         with self._lock:
@@ -185,7 +196,11 @@ class Daemon:
                 self._poll_phrases()
 
     def _transcribe_all(
-        self, segments: queue.Queue[np.ndarray | None], output: Output, by_phrase: bool
+        self,
+        segments: queue.Queue[np.ndarray | None],
+        output: Output,
+        by_phrase: bool,
+        steps: Callable[[str], str] = lambda text: text,
     ) -> None:
         """Transcribe queued audio in order until the end-of-dictation marker."""
         texts: list[str] = []
@@ -201,6 +216,7 @@ class Daemon:
                 speech = prepare(audio, last)
                 held = audio if speech is None else np.zeros(0, dtype=np.float32)
                 text = self._transcriber.transcribe(speech) if speech is not None else ""
+                text = steps(text) if text else text
                 if text:
                     texts.append(text)
                     if by_phrase and output(text) == "copied":

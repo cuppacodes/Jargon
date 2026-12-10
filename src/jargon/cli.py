@@ -105,6 +105,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             on_change_hotkey=change_hotkey,
             settings=settings,
             on_copy=service.copy,
+            on_open=service.open_file,
         )
     elif cfg.IS_LINUX:
         from jargon.hotkey import describe
@@ -117,6 +118,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             on_change_hotkey=autosetup.set_gnome_shortcut,
             settings=settings,
             on_copy=service.copy,
+            on_open=service.open_file,
         )
         shortcut = autosetup.gnome_shortcut()
         announce(describe(shortcut) if shortcut else "")
@@ -129,6 +131,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
             on_change_hotkey=change_hotkey,
             settings=settings,
             on_copy=service.copy,
+            on_open=service.open_file,
         )
     service.on_state_change = ui.show
     service.on_output = ui.show_result
@@ -146,6 +149,7 @@ class _Service:
     """The daemon, its localhost server and (on Windows/macOS) its hotkey listener."""
 
     def __init__(self, config: cfg.Config) -> None:
+        from jargon import pipeline
         from jargon.audio import Recorder
         from jargon.daemon import Daemon
         from jargon.feedback import Feedback
@@ -170,6 +174,7 @@ class _Service:
             idle_unload_seconds=config.idle_unload_minutes * 60,
             on_state_change=lambda state: self.on_state_change(state),
             on_dictation=self._remember,
+            text_steps=pipeline.build,
         )
         try:
             self.server = ipc.Server(config.port, self._handle)
@@ -208,6 +213,13 @@ class _Service:
         except Exception:
             log.exception("Could not copy")
             self.feedback.error()
+
+    def open_file(self, item: str) -> None:
+        """One of the menu's items for the user's own files (ui.FILE_ITEMS)."""
+        from jargon import editing, pipeline, ui, vocabulary
+
+        if item == ui.EDIT_VOCABULARY:
+            editing.edit(pipeline.vocabulary_file(), vocabulary.EXAMPLE)
 
     def _remember(self, text: str) -> None:
         if self.history.on:

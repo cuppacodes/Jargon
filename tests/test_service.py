@@ -60,3 +60,26 @@ def test_choosing_from_recent_copies(service):
     service.on_output = results.append
     service.copy("hello")
     assert service.copied == ["hello"] and results == ["copied"]
+
+
+def test_edit_vocabulary_creates_the_file_with_examples(service, monkeypatch, tmp_path):
+    from jargon import editing, pipeline, ui
+
+    shown = []
+    monkeypatch.setattr(pipeline, "vocabulary_file", lambda: tmp_path / "jargon" / "vocabulary.txt")
+    monkeypatch.setattr(editing, "show", shown.append)
+    service.open_file(ui.EDIT_VOCABULARY)
+    path = tmp_path / "jargon" / "vocabulary.txt"
+    assert shown == [path] and path.read_text().startswith("# Jargon vocabulary")
+    path.write_text("Kubernetes\n")
+    service.open_file(ui.EDIT_VOCABULARY)  # an existing file is left as it is
+    assert path.read_text() == "Kubernetes\n"
+
+
+def test_vocabulary_is_read_for_each_recording(monkeypatch, tmp_path):
+    from jargon import pipeline
+
+    monkeypatch.setattr(pipeline, "vocabulary_file", lambda: tmp_path / "vocabulary.txt")
+    assert pipeline.build()("deploy on kubernetis") == "deploy on kubernetis"
+    (tmp_path / "vocabulary.txt").write_text("Kubernetes\n")
+    assert pipeline.build()("deploy on kubernetis") == "deploy on Kubernetes"

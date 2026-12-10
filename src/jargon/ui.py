@@ -25,6 +25,9 @@ SAVE, CANCEL = "Save", "Cancel"
 REJECTED = "That shortcut didn't work"
 RUNNING = "Jargon is running"
 RECENT = "Recent"
+EDIT_VOCABULARY = "Edit vocabulary…"
+# Items that open the user's own files, in menu order; each menu calls on_open(item).
+FILE_ITEMS = [EDIT_VOCABULARY]
 RECENT_LENGTH = 40  # characters of each dictation shown in the Recent menu
 
 

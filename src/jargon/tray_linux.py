@@ -31,6 +31,7 @@ PROPERTIES = "org.freedesktop.DBus.Properties"
 # Menu entry ids.
 STATUS_LINE, TOGGLE, LINE_1, LINE_2, CHANGE_SHORTCUT, LINE_3, QUIT, RECENT, LINE_0 = range(1, 10)
 SETTINGS = dict(enumerate(KEYS, start=10))
+FILES = dict(enumerate(ui.FILE_ITEMS, start=20))  # "Edit vocabulary…" and the like
 FIRST_RECENT = 100  # the Recent submenu's entries: 100, 101, ...
 
 
@@ -50,11 +51,14 @@ class Tray:
         on_change_hotkey: Callable[[str], None],
         settings: Settings,
         on_copy: Callable[[str], None] = lambda text: None,
+        on_open: Callable[[str], None] = lambda item: None,
     ) -> None:
         """hotkey: reads the current one, e.g. '<ctrl>+<alt>+j' (GNOME may change it any time).
 
         on_copy: copies a dictation chosen from the Recent menu to the clipboard.
+        on_open: opens the file behind one of ui.FILE_ITEMS.
         """
+        self._on_open = on_open
         self._on_copy = on_copy
         self._recent: list = []
         self._revision = 1
@@ -174,6 +178,7 @@ class Tray:
             LINE_1: line,
             **{i: checkbox(key) for i, key in SETTINGS.items()},
             LINE_2: line,
+            **{i: entry(label) for i, label in FILES.items()},
             CHANGE_SHORTCUT: entry(ui.CHANGE_SHORTCUT),
             LINE_3: line,
             QUIT: entry(ui.QUIT),
@@ -282,6 +287,8 @@ class Tray:
         elif 0 <= entry_id - FIRST_RECENT < len(self._recent):
             text = self._recent[entry_id - FIRST_RECENT][1]
             self._loop.run_in_executor(None, self._on_copy, text)
+        elif label := FILES.get(entry_id):
+            self._loop.run_in_executor(None, self._on_open, label)
         elif entry_id == CHANGE_SHORTCUT:
             self._loop.run_in_executor(None, self.ask_for_shortcut)
         elif entry_id == QUIT:

@@ -60,6 +60,11 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **History stays in memory.** "Keep recent dictations" is off by default and keeps 10 in a
   deque, never on disk. Choosing one from Recent copies it; the history hotkey (and `jargon
   again` on Linux, a second GNOME binding) delivers the latest through the current output.
+- **Vocabulary is fixed after transcription.** Parakeet's decoding is untouched. Pairs are
+  exact; listed words also catch near misses, but only when spelling (difflib ≥ 0.85, or 0.8
+  if the sound is very close) and the consonant skeleton both match, never for common English
+  words, and a two-word run only when it fits better than either word alone. It changed none
+  of 73 ordinary sentences with a 40-word tech list. Files are reread when a recording starts.
 - **Same app everywhere.** The three menus have the same items, wording (`ui.py`), icons and
   "Change shortcut…" box (native on each: an alert on macOS, zenity on Linux, tkinter on
   Windows). Only macOS has "Permissions…", because only macOS needs one. Keep them in step.

@@ -21,8 +21,13 @@ class Tray:
         on_change_hotkey: Callable[[str], None],
         settings: Settings,
         on_copy: Callable[[str], None] = lambda text: None,
+        on_open: Callable[[str], None] = lambda item: None,
     ) -> None:
-        """on_copy: copies a dictation chosen from the Recent menu to the clipboard."""
+        """on_copy: copies a dictation chosen from the Recent menu to the clipboard.
+
+        on_open: opens the file behind one of ui.FILE_ITEMS.
+        """
+        self._on_open = on_open
         self._on_copy = on_copy
         self._recent: list = []
         self._on_toggle = on_toggle
@@ -56,6 +61,7 @@ class Tray:
                 pystray.Menu.SEPARATOR,
                 *(self._setting_item(key) for key in KEYS),
                 pystray.Menu.SEPARATOR,
+                *(item(label, self._opener(label)) for label in ui.FILE_ITEMS),
                 item(ui.CHANGE_SHORTCUT, lambda: self._ask_in_background()),
                 pystray.Menu.SEPARATOR,
                 item(ui.QUIT, lambda: self._icon.stop()),
@@ -119,6 +125,9 @@ class Tray:
 
     def _status(self) -> str:
         return ui.status(self._state, self._result, describe(self._hotkey))
+
+    def _opener(self, label: str) -> Callable[[], None]:
+        return lambda: self._on_open(label)
 
     def _recent_item(self, entry: tuple) -> pystray.MenuItem:
         when, text = entry

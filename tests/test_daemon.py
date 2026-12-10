@@ -317,3 +317,40 @@ def test_phrases_are_reported_as_one_dictation():
     h.daemon.toggle()
     h.run_background()
     assert reported == ["first phrase second phrase"]
+
+
+def test_text_steps_are_made_fresh_for_each_recording():
+    made = []
+
+    def steps():
+        made.append(len(made))
+        n = len(made)
+        return lambda text: f"{text} ({n})"
+
+    h = Harness(text_steps=steps)
+    for _ in range(2):
+        h.daemon.toggle()
+        h.daemon.toggle()
+        h.run_background()
+    assert h.typed == ["hello world (1)", "hello world (2)"]
+
+
+def test_text_steps_apply_to_each_phrase():
+    h = phrase_harness(text_steps=lambda: str.upper)
+    h.daemon.toggle()
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["FIRST PHRASE", "SECOND PHRASE"]
+
+
+def test_a_broken_vocabulary_file_gives_plain_text():
+    def broken():
+        raise ValueError("bad file")
+
+    h = Harness(text_steps=broken)
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["hello world"]

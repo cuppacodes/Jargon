@@ -17,11 +17,13 @@ class Desk:
 
     def __init__(self):
         self.keys, self.saved, self.toggles, self.copied = "<ctrl>+<alt>+j", {}, [], []
+        self.opened = []
         self.tray = tl.Tray(
             lambda: self.keys,
             on_toggle=lambda: self.toggles.append(1),
             on_change_hotkey=self.change,
             on_copy=self.copied.append,
+            on_open=self.opened.append,
             settings=Settings(Config(), lambda config: None, lambda on: None, self.saved.update),
         )
 
@@ -61,7 +63,7 @@ def test_icon_changes_colour_with_state():
 def test_menu_lists_every_entry():
     _, (_, _, children) = Desk().call("GetLayout", "iias", [0, -1, []])
     ids = [child.value[0] for child in children]
-    assert len(ids) == len(set(ids)) == 9 + len(KEYS)
+    assert len(ids) == len(set(ids)) == 9 + len(KEYS) + len(tl.ui.FILE_ITEMS)
 
 
 def test_menu_follows_the_dictation():
@@ -151,3 +153,12 @@ def test_recent_menu_lists_dictations_and_copies_one(monkeypatch):
     assert desk.prop(tl.RECENT, "enabled") is True
     desk.click(tl.FIRST_RECENT + 1)
     assert desk.copied == ["first"]
+
+
+def test_file_items_open_their_files(monkeypatch):
+    desk = Desk()
+    monkeypatch.setattr(desk.tray._loop, "run_in_executor", lambda _, job, *args: job(*args))
+    [entry] = [i for i, label in tl.FILES.items() if label == tl.ui.EDIT_VOCABULARY]
+    assert desk.prop(entry, "label") == "Edit vocabulary…"
+    desk.click(entry)
+    assert desk.opened == [tl.ui.EDIT_VOCABULARY]

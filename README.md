@@ -87,6 +87,12 @@ transcribing, and its menu has the same items and wording on every system. On
 Windows, if no text appears, check
 **Settings → Privacy & security → Microphone → Let desktop apps access your microphone**.
 
+**Your own words:** choose **Edit vocabulary…** in the menu. It opens `vocabulary.txt` (in
+the same folder as the config file) with examples. Put one word or name per line, and Jargon
+fixes near misses after transcribing (`Kubernetis` → `Kubernetes`); or write exactly what it
+hears, then `->`, then what you want (`cube cuddle -> kubectl`). Common English words are never
+changed. Changes apply from your next dictation.
+
 **Changing the shortcut:** choose **Change shortcut…** in the menu and type the one you
 want, e.g. `ctrl+shift+space` (`ctrl+option+j` on macOS). It works straight away. On Linux
 it changes *Jargon dictation* in GNOME Settings → Keyboard → Custom Shortcuts, so you can
@@ -261,6 +267,9 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `config.py` | Config file and paths |
 | `settings.py` | The on/off settings every menu shows |
 | `history.py` | Recent dictations, in memory only |
+| `pipeline.py` | What happens to the text before it is delivered |
+| `vocabulary.py` | Your own words, fixed after transcription |
+| `editing.py` | Opens your files (vocabulary, styles, notes) in your editor |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
 | `tray_windows.py` | Windows system-tray icon |

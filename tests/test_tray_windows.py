@@ -51,8 +51,11 @@ def tray(monkeypatch):
 
     changes, copied = [], []
     settings = Settings(Config(), lambda config: None, lambda on: None, lambda change: None)
-    tray = Tray("<ctrl>+<alt>+j", lambda: None, changes.append, settings, copied.append)
-    tray.copied = copied
+    opened = []
+    tray = Tray(
+        "<ctrl>+<alt>+j", lambda: None, changes.append, settings, copied.append, opened.append
+    )
+    tray.copied, tray.opened = copied, opened
     return tray, changes
 
 
@@ -99,3 +102,10 @@ def test_recent_menu(tray):
     assert entry.label() == "09:41  hello there"
     entry.action()
     assert tray.copied == ["hello there"]
+
+
+def test_edit_vocabulary(tray):
+    tray, _ = tray
+    item = next(i for i in tray._icon.menu.items if i.label() == "Edit vocabulary…")
+    item.action()
+    assert tray.opened == ["Edit vocabulary…"]

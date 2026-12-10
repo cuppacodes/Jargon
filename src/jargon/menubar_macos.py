@@ -46,6 +46,9 @@ class _Actions(NSObject):
     def recent_(self, sender: object) -> None:
         type(self).menubar.copy_recent(sender.tag())
 
+    def openFile_(self, sender: object) -> None:
+        type(self).menubar._on_open(ui.FILE_ITEMS[sender.tag()])
+
     def changeShortcut_(self, _sender: object) -> None:
         type(self).menubar.ask_for_shortcut()
 
@@ -64,8 +67,13 @@ class MenuBar:
         on_change_hotkey: Callable[[str], None],
         settings: Settings,
         on_copy: Callable[[str], None] = lambda text: None,
+        on_open: Callable[[str], None] = lambda item: None,
     ) -> None:
-        """on_copy: copies a dictation chosen from the Recent menu to the clipboard."""
+        """on_copy: copies a dictation chosen from the Recent menu to the clipboard.
+
+        on_open: opens the file behind one of ui.FILE_ITEMS.
+        """
+        self._on_open = on_open
         self._on_copy = on_copy
         self._recent: list = []
         self.on_toggle = on_toggle
@@ -98,6 +106,8 @@ class MenuBar:
         for tag, item in enumerate(self._setting_items.values()):
             item.setTag_(tag)
         menu.addItem_(NSMenuItem.separatorItem())
+        for tag, label in enumerate(ui.FILE_ITEMS):
+            self._add(menu, label, "openFile:").setTag_(tag)
         self._add(menu, ui.CHANGE_SHORTCUT, "changeShortcut:")
         self._add(menu, "Permissions…", "permissions:")
         menu.addItem_(NSMenuItem.separatorItem())
