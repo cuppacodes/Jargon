@@ -239,8 +239,7 @@ uv run jargon daemon    # run from source
 
 On NixOS, `nix develop` gives a shell with uv and PortAudio. `nix build` builds the package.
 
-Picking up the work with a new agent? Start with
-[docs/agent-handoff/HANDOFF.md](docs/agent-handoff/HANDOFF.md).
+Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 
 ### Code layout
 
