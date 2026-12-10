@@ -241,3 +241,33 @@ def test_phrase_mode_can_be_switched_on_for_the_next_recording():
     h.daemon.toggle()
     h.run_background()
     assert h.typed == ["first phrase"]  # one transcription of the whole recording
+
+
+def test_switching_phrase_mode_off_mid_recording_does_not_repeat_text():
+    h = phrase_harness(live_output=True)
+    h.daemon.toggle()
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.set_phrase_mode(False, live_output=False)
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["first phrase", "second phrase"]
+
+
+def test_switching_phrase_mode_off_between_phrases_does_not_repeat_text():
+    h = phrase_harness(live_output=True)
+    transcribe = h.transcriber.transcribe
+
+    def switch_off_after_first(audio):
+        text = transcribe(audio)
+        if h.transcriber.calls == 2:  # the first phrase is already typed
+            h.daemon.set_phrase_mode(False, live_output=False)
+        return text
+
+    h.transcriber.transcribe = switch_off_after_first
+    h.daemon.toggle()
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["first phrase", "second phrase"]

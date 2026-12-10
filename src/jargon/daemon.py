@@ -86,6 +86,7 @@ class Daemon:
         self._unsplit = np.zeros(0, dtype=np.float32)  # audio not yet queued as a phrase
         self._segments: queue.Queue[np.ndarray | None] = queue.Queue()
         self._worker_running = False
+        self._recording_live_output = live_output  # fixed for the length of a recording
 
     @property
     def state(self) -> State:
@@ -130,6 +131,7 @@ class Daemon:
         self._background(self._preload)
         self._unsplit = np.zeros(0, dtype=np.float32)
         self._segments = queue.Queue()
+        self._recording_live_output = self._live_output
         if self._phrase_mode:
             self._background(lambda rid=self._recording_id: self._watch_for_pauses(rid))
         self._max_timer = self._timer(self._max_record_seconds, self._auto_stop, self._recording_id)
@@ -156,7 +158,8 @@ class Daemon:
         self._segments.put(segment)
         if not self._worker_running:
             self._worker_running = True
-            self._background(lambda q=self._segments: self._transcribe_all(q))
+            live = self._recording_live_output
+            self._background(lambda q=self._segments: self._transcribe_all(q, live))
 
     def _auto_stop(self, recording_id: int) -> None:
         with self._lock:
@@ -180,7 +183,7 @@ class Daemon:
                     return
                 self._poll_phrases()
 
-    def _transcribe_all(self, segments: queue.Queue[np.ndarray | None]) -> None:
+    def _transcribe_all(self, segments: queue.Queue[np.ndarray | None], live_output: bool) -> None:
         """Transcribe queued audio in order until the end-of-dictation marker."""
         texts: list[str] = []
         failed = False
@@ -190,13 +193,13 @@ class Daemon:
                 text = self._transcriber.transcribe(speech) if speech is not None else ""
                 if text:
                     texts.append(text)
-                    if self._live_output:
+                    if live_output:
                         self._output(text)
             except Exception:
                 log.exception("Transcription failed")
                 failed = True
         try:
-            if texts and not self._live_output:
+            if texts and not live_output:
                 self._output(" ".join(texts))
             if failed or not texts:
                 if not texts:
