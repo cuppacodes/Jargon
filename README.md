@@ -92,6 +92,15 @@ it again. The text is saved as a new Markdown file, named after the date and tim
 `Documents/Jargon Notes`, and opened in your editor. **Open notes folder** in the menu shows
 them. Linux uses a GNOME shortcut for `jargon note`.
 
+**Styles:** choose **Edit styles…** (or **Custom instructions…**) in the menu. It opens
+`styles.toml` (next to the config file) with examples. Each `[table]` is a style with simple
+rules (`remove_fillers`, `lowercase`, `capitalise`, `full_stop`, `bullets`, `replace`) and,
+optionally, its own `hotkey`; press it to dictate in that style, and the menu shows
+"Recording (email)…". `[default]` is used by the normal dictate shortcut and by new notes.
+Changes apply within a couple of seconds; if the file has a mistake, the menu says what it is
+and the text is left plain. On Linux each style's hotkey becomes a GNOME shortcut for
+`jargon toggle --style NAME`.
+
 **Your own words:** choose **Edit vocabulary…** in the menu. It opens `vocabulary.txt` (in
 the same folder as the config file) with examples. Put one word or name per line, and Jargon
 fixes near misses after transcribing (`Kubernetis` → `Kubernetes`); or write exactly what it
@@ -151,7 +160,7 @@ services.jargon.settings = { output = "clipboard"; };
 The model is pinned by hash in [`nix/models.nix`](nix/models.nix); no `jargon download`
 needed. Bind the shortcut yourself in *Settings → Keyboard → Custom Shortcuts* with the
 command `jargon toggle` (and `jargon again` for the latest dictation again, `jargon note`
-for a new note).
+for a new note, `jargon toggle --style NAME` for a style).
 
 ### Windows
 
@@ -279,6 +288,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `vocabulary.py` | Your own words, fixed after transcription |
 | `editing.py` | Opens your files (vocabulary, styles, notes) in your editor |
 | `notes.py` | Dictating to a new note |
+| `styles.py` | Styles: rules for the text, each with its own hotkey |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
 | `tray_windows.py` | Windows system-tray icon |

@@ -68,6 +68,7 @@ class Tray:
         self._on_change_hotkey = on_change_hotkey
         self._settings = settings
         self._state = State.IDLE
+        self._style = ""
         self._result = ""
         self._icons = {s: [pixmap(c, size) for size in (24, 48)] for s, c in ui.COLOURS.items()}
         self._loop = asyncio.new_event_loop()
@@ -76,11 +77,11 @@ class Tray:
 
     # Called from any thread.
 
-    def show(self, state: State) -> None:
-        self._loop.call_soon_threadsafe(self._set_state, state)
+    def show(self, state: State, style: str = "") -> None:
+        self._loop.call_soon_threadsafe(self._set_state, state, style)
 
     def show_result(self, how: str) -> None:
-        self._loop.call_soon_threadsafe(self._set_result, ui.RESULTS.get(how, ""))
+        self._loop.call_soon_threadsafe(self._set_result, ui.result(how))
 
     def show_history(self, entries: list) -> None:
         """entries: (time, text) pairs, newest first."""
@@ -126,8 +127,8 @@ class Tray:
             )
         )
 
-    def _set_state(self, state: State) -> None:
-        self._state = state
+    def _set_state(self, state: State, style: str = "") -> None:
+        self._state, self._style = state, style
         if state is not State.IDLE:
             self._result = ""
         self._emit(ITEM_PATH, ITEM, "NewIcon")
@@ -166,7 +167,9 @@ class Tray:
         shortcut = describe(self._hotkey) if self._hotkey else ""
         toggle = ui.toggle_label(self._state, shortcut)
         return {
-            STATUS_LINE: entry(ui.status(self._state, self._result, shortcut), enabled=False),
+            STATUS_LINE: entry(
+                ui.status(self._state, self._result, shortcut, self._style), enabled=False
+            ),
             TOGGLE: entry(toggle, self._state is not State.TRANSCRIBING),
             LINE_0: line,
             RECENT: entry(ui.RECENT, bool(self._recent))

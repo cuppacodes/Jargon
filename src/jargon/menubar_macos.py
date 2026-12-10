@@ -81,6 +81,7 @@ class MenuBar:
         self._settings = settings
         self._hotkey = hotkey
         self._state = State.IDLE
+        self._style = ""
         self._result = ""
 
         NSApplication.sharedApplication().setActivationPolicy_(
@@ -118,11 +119,11 @@ class MenuBar:
 
     # Called from any thread.
 
-    def show(self, state: State) -> None:
-        AppHelper.callAfter(self._set, state=state)
+    def show(self, state: State, style: str = "") -> None:
+        AppHelper.callAfter(self._set, state=state, style=style)
 
     def show_result(self, how: str) -> None:
-        AppHelper.callAfter(self._set, result=ui.RESULTS.get(how, ""))
+        AppHelper.callAfter(self._set, result=ui.result(how))
 
     def show_history(self, entries: list) -> None:
         """entries: (time, text) pairs, newest first."""
@@ -183,9 +184,9 @@ class MenuBar:
             url = NSURL.URLWithString_(SETTINGS_URL + PANES.get(name, ""))
             NSWorkspace.sharedWorkspace().openURL_(url)
 
-    def _set(self, state: State | None = None, result: str | None = None) -> None:
+    def _set(self, state: State | None = None, result: str | None = None, style: str = "") -> None:
         if state is not None:
-            self._state = state
+            self._state, self._style = state, style
             if state is not State.IDLE:
                 self._result = ""
         if result is not None:
@@ -195,7 +196,7 @@ class MenuBar:
     def _refresh(self) -> None:
         shortcut = describe(self._hotkey)
         self._item.button().setImage_(self._icons[self._state])
-        self._status.setTitle_(ui.status(self._state, self._result, shortcut))
+        self._status.setTitle_(ui.status(self._state, self._result, shortcut, self._style))
         self._toggle.setTitle_(ui.toggle_label(self._state, shortcut))
         self._toggle.setEnabled_(self._state is not State.TRANSCRIBING)
         for key, item in self._setting_items.items():

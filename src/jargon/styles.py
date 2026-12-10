@@ -1,0 +1,169 @@
+"""Styles: named sets of rules for the text, each with its own hotkey, in styles.toml.
+
+The style named `default` is Custom Instructions: the normal dictate hotkey and new notes use
+it. A style's `instruction` is free text for the optional rewriter (see rewriter.py); the rules
+here always work, without it.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT = "default"
+NAME = re.compile(r"[a-z0-9_-]{1,20}")  # short: Linux sends it over a 64-byte line
+RULES = ("remove_fillers", "lowercase", "capitalise", "full_stop", "bullets")
+
+EXAMPLE = """\
+# Jargon styles. Each [table] is a style; [default] is used by the normal dictate hotkey and
+# by new notes ("Custom instructions"). Lines starting with # are ignored.
+#
+# Rules, all optional and off unless set to true:
+#   remove_fillers   drop um, uh, er, and "you know" at the start of a clause
+#   lowercase        all lower case
+#   capitalise       a capital letter at the start of each sentence
+#   full_stop        end with a full stop
+#   bullets          one "- " line per sentence
+#   replace          exact words to swap, e.g. replace = { "gonna" = "going to" }
+# instruction = "..."  free text for the optional rewriter, e.g. "Make it more formal."
+# hotkey = "ctrl+alt+e"  (ctrl+option+e on macOS) dictates in that style
+
+[default]
+# remove_fillers = true
+
+# [email]
+# hotkey = "ctrl+alt+e"
+# remove_fillers = true
+# capitalise = true
+# full_stop = true
+# instruction = "Rewrite as a short, polite email. Keep my wording where possible."
+
+# [bullets]
+# hotkey = "ctrl+alt+b"
+# bullets = true
+"""
+
+
+class StyleError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Style:
+    name: str = DEFAULT
+    hotkey: str = ""  # pynput form, e.g. '<ctrl>+<alt>+e'
+    remove_fillers: bool = False
+    lowercase: bool = False
+    capitalise: bool = False
+    full_stop: bool = False
+    bullets: bool = False
+    replace: dict[str, str] = field(default_factory=dict)
+    instruction: str = ""
+
+    def apply(self, text: str) -> str:
+        """The rules, always in this order."""
+        for wrong, right in self.replace.items():
+            text = re.sub(rf"(?<!\w){re.escape(wrong)}(?!\w)", right, text)
+        if self.remove_fillers:
+            text = without_fillers(text)
+        if self.lowercase:
+            text = text.lower()
+        if self.capitalise:
+            text = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m[1] + m[2].upper(), text)
+        if self.full_stop:
+            text = text.rstrip()
+            if text and text[-1] not in ".!?…":
+                text = text.rstrip(",;:") + "."
+        if self.bullets:
+            sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+            text = "\n".join(f"- {s}" for s in sentences if s)
+        return text
+
+
+FILLERS = r"(?:u+m+|u+h+m*|e+r+m*|h+m+|a+h+)"
+
+
+def without_fillers(text: str) -> str:
+    """'Um, so, uh, we ship it. You know, today.' -> 'So, we ship it. Today.'"""
+    starts = r"(^|[.!?]\s+)"  # a sentence starting with a filler keeps its capital letter
+    text = re.sub(
+        rf"{starts}(?:{FILLERS}|you know)[,.]?\s+(\w)",
+        lambda m: m[1] + m[2].upper(),
+        text,
+        flags=re.I,
+    )
+    text = re.sub(rf",?\s*\b{FILLERS}\b,?(?=[\s.!?]|$)", ",", text, flags=re.I)  # mid-sentence
+    text = re.sub(r",\s*you know,", ",", text, flags=re.I)
+    text = re.sub(r",(\s*[,.!?])", r"\1", text)  # tidy the commas left behind
+    text = re.sub(r",(?=\w)", ", ", text)
+    text = re.sub(r"^,\s*|,\s*$", "", text.strip())
+    return text if re.search(r"\w", text) else ""  # nothing but fillers
+
+
+@dataclass
+class Styles:
+    styles: dict[str, Style] = field(default_factory=lambda: {DEFAULT: Style()})
+    problem: str = ""  # why styles.toml couldn't be used, for the menu's status line
+
+    def get(self, name: str) -> Style:
+        return self.styles.get(name) or self.styles.get(DEFAULT) or Style()
+
+    def hotkeys(self) -> dict[str, str]:
+        """Each style's hotkey -> its name."""
+        return {s.hotkey: s.name for s in self.styles.values() if s.hotkey}
+
+
+def load(path: Path, taken: tuple[str, ...] = ()) -> Styles:
+    """styles.toml, checked. If anything is wrong, every style is plain text and `problem`
+    says why. taken: hotkeys Jargon already uses, which no style may have."""
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return Styles()
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        return Styles(problem=f"styles.toml: {e}")
+    try:
+        return Styles(_check(raw, taken))
+    except StyleError as e:
+        return Styles(problem=f"styles.toml: {e}")
+
+
+def _check(raw: dict, taken: tuple[str, ...]) -> dict[str, Style]:
+    from jargon.hotkey import parse
+
+    styles: dict[str, Style] = {DEFAULT: Style()}
+    used = set(taken)
+    for name, table in raw.items():
+        if not isinstance(table, dict):
+            raise StyleError(f"'{name}' must be a [table]")
+        if not NAME.fullmatch(name):
+            raise StyleError(f"style names use a-z, 0-9, - and _, up to 20 ('{name}')")
+        options: dict = {}
+        for key, value in table.items():
+            if key in RULES:
+                if not isinstance(value, bool):
+                    raise StyleError(f"[{name}] {key} must be true or false")
+            elif key == "replace":
+                ok = isinstance(value, dict) and all(isinstance(v, str) for v in value.values())
+                if not ok:
+                    raise StyleError(f'[{name}] replace must look like {{ "from" = "to" }}')
+            elif key == "instruction":
+                if not isinstance(value, str):
+                    raise StyleError(f"[{name}] instruction must be text in quotes")
+            elif key == "hotkey":
+                if name == DEFAULT:
+                    raise StyleError("[default] uses the dictate hotkey; set that in the menu")
+                try:
+                    value = value if value.startswith("<") else parse(value)
+                except (AttributeError, ValueError) as e:
+                    raise StyleError(f"[{name}] hotkey: {e}") from None
+                if value in used:
+                    raise StyleError(f"[{name}] hotkey is already used")
+                used.add(value)
+            else:
+                raise StyleError(f"[{name}] unknown setting '{key}'")
+            options[key] = value
+        styles[name] = Style(name=name, **options)
+    return styles

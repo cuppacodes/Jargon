@@ -378,3 +378,27 @@ def test_text_steps_know_the_job():
     h.daemon.toggle(NOTE)
     h.daemon.toggle()
     assert jobs == [NOTE]
+
+
+def test_the_recordings_style_is_known_while_recording():
+    from jargon.daemon import Job
+
+    seen = []
+    h = Harness()
+    h.daemon._on_state_change = lambda state: seen.append((state.value, h.daemon.job.style))
+    h.daemon.toggle(Job(style="email"))
+    h.daemon.toggle(Job(style="other"))  # stopping keeps the recording's style
+    assert seen[:2] == [("recording", "email"), ("transcribing", "email")]
+
+
+def test_rule_styles_still_type_phrase_by_phrase():
+    from jargon.daemon import Job
+    from jargon.styles import Style
+
+    h = phrase_harness(text_steps=lambda job: Style(capitalise=True, full_stop=True).apply)
+    h.daemon.toggle(Job(style="tidy"))
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["First phrase.", "Second phrase."]

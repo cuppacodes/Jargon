@@ -96,6 +96,7 @@ class Daemon:
         self._idle_unload_seconds = idle_unload_seconds
         self._background = run_in_background
         self._on_state_change = on_state_change
+        self.job = NORMAL  # the current or last recording's job
         self._phrase_mode = phrase_mode
         self._on_dictation = on_dictation
         self._text_steps = text_steps
@@ -147,6 +148,7 @@ class Daemon:
             self._feedback.error()
             return
 
+        self.job = job
         self._set_state(State.RECORDING)
         self._recording_id += 1
         self._feedback.start()

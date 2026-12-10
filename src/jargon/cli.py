@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import time
 from collections.abc import Callable
 
 from jargon import config as cfg
@@ -19,7 +20,8 @@ def main(argv: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("daemon", help="run the background dictation service")
     commands.add_parser("app", help="run as the packaged app (first-launch setup, menu bar)")
-    commands.add_parser("toggle", help="start or stop dictation")
+    toggle_parser = commands.add_parser("toggle", help="start or stop dictation")
+    toggle_parser.add_argument("--style", help="a style from styles.toml (e.g. email)")
     commands.add_parser("again", help="deliver the latest dictation again (needs history on)")
     commands.add_parser("note", help="start or stop dictating to a new note")
     commands.add_parser("status", help="show whether the daemon is idle, recording or busy")
@@ -51,6 +53,8 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
     _setup_logging()
     service = _Service(config)
     service.listen_for_hotkeys(config.types)
+    if not cfg.IS_LINUX:  # on Linux without the app, the user binds `jargon toggle --style`
+        service.check_styles(config.types)
     try:
         if cfg.IS_MACOS:  # the hotkey needs the main thread's event loop
             import threading
@@ -138,7 +142,12 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     service.on_state_change = ui.show
     service.on_output = ui.show_result
     service.on_history = ui.show_history
+    if cfg.IS_MACOS:
+        from PyObjCTools import AppHelper
+
+        service.on_main = AppHelper.callAfter
     service.listen_for_hotkeys(config.types)
+    service.watch_styles(lambda: settings.config.types)
     threading.Thread(target=service.server.serve_forever, daemon=True).start()
     try:
         ui.run()  # the menu-bar/tray event loop must own the main thread
@@ -158,7 +167,10 @@ class _Service:
         from jargon.history import History
         from jargon.transcriber import Transcriber
 
-        self.on_state_change: Callable[[object], None] = lambda state: None
+        self.on_state_change: Callable[..., None] = lambda state, style="": None
+        self.on_main: Callable[..., None] = lambda job, *args: job(*args)  # macOS: main thread
+        self.port, self.style_hotkeys = config.port, {}
+        self._styles_seen: float | None = -1.0
         self.on_output: Callable[[str], None] = lambda how: None
         self.on_history: Callable[[list], None] = lambda entries: None
         self._stop_hotkey: Callable[[], None] = lambda: None
@@ -175,7 +187,7 @@ class _Service:
             max_record_seconds=config.max_record_seconds,
             phrase_mode=config.types_phrases,
             idle_unload_seconds=config.idle_unload_minutes * 60,
-            on_state_change=lambda state: self.on_state_change(state),
+            on_state_change=lambda state: self.on_state_change(state, self.daemon.job.style),
             on_dictation=self._remember,
             text_steps=pipeline.build,
             save_note=self._save_note,
@@ -194,6 +206,51 @@ class _Service:
         if config.history != self.history.on:
             self.history.turn(config.history)
             self.on_history(self.history.entries())
+
+    def dictate(self, style: str) -> None:
+        """Start dictating in a style (or stop the current dictation)."""
+        from jargon.daemon import Job
+
+        self.daemon.toggle(Job(style=style))
+
+    def check_styles(self, types: bool) -> None:
+        """Reload styles.toml if it changed: its hotkeys, or a message if it has a mistake."""
+        from jargon import pipeline, styles
+
+        path = pipeline.styles_file()
+        try:
+            seen = path.stat().st_mtime
+        except OSError:
+            seen = None
+        if seen == self._styles_seen:
+            return
+        self._styles_seen = seen
+        loaded = styles.load(path, (self.hotkey, self.history_hotkey, self.note_hotkey))
+        if loaded.problem:
+            log.warning("%s", loaded.problem)
+            self.on_output(loaded.problem)
+        if loaded.hotkeys() != self.style_hotkeys:
+            self.style_hotkeys = loaded.hotkeys()
+            if cfg.IS_LINUX:
+                from jargon import autosetup
+
+                autosetup.set_style_shortcuts(self.port, self.style_hotkeys)
+            else:
+                self.on_main(self.listen_for_hotkeys, types)
+
+    def watch_styles(self, types: Callable[[], bool], every: float = 2.0) -> None:
+        """Check styles.toml for changes every few seconds, in the background."""
+        import threading
+
+        def watch() -> None:
+            while True:
+                try:
+                    self.check_styles(types())
+                except Exception:
+                    log.exception("Could not check styles.toml")
+                time.sleep(every)
+
+        threading.Thread(target=watch, daemon=True).start()
 
     def note(self) -> None:
         """Start or stop dictating to a new note."""
@@ -237,7 +294,11 @@ class _Service:
         """One of the menu's items for the user's own files (ui.FILE_ITEMS)."""
         from jargon import editing, pipeline, ui, vocabulary
 
-        if item == ui.EDIT_VOCABULARY:
+        if item in (ui.EDIT_STYLES, ui.CUSTOM_INSTRUCTIONS):
+            from jargon import styles
+
+            editing.edit(pipeline.styles_file(), styles.EXAMPLE)
+        elif item == ui.EDIT_VOCABULARY:
             editing.edit(pipeline.vocabulary_file(), vocabulary.EXAMPLE)
         elif item == ui.OPEN_NOTES:
             from jargon import notes
@@ -271,6 +332,8 @@ class _Service:
         hotkeys = {self.hotkey: self.daemon.toggle}
         for hotkey, action in ((self.history_hotkey, self.again), (self.note_hotkey, self.note)):
             hotkeys.setdefault(hotkey, action)  # the dictate hotkey wins a clash
+        for hotkey, style in self.style_hotkeys.items():
+            hotkeys.setdefault(hotkey, lambda style=style: self.dictate(style))
         self._stop_hotkey()
         self._stop_hotkey = listen(hotkeys, types)
         log.info("Hotkeys active: %s", ", ".join(hotkeys))
@@ -287,13 +350,20 @@ class _Service:
             self.again()
         elif command == "note":
             self.note()
+        elif command.startswith("style "):
+            self.dictate(command.removeprefix("style "))
         elif command != "status":
             return f"error: unknown command '{command}'"
         return self.daemon.state.value
 
 
-def toggle(config: cfg.Config, _args: argparse.Namespace) -> None:
-    _send(config, "toggle")
+def toggle(config: cfg.Config, args: argparse.Namespace) -> None:
+    from jargon.styles import NAME
+
+    style = getattr(args, "style", None)
+    if style and not NAME.fullmatch(style):
+        sys.exit(f"jargon: '{style}' is not a style name (a-z, 0-9, - and _, up to 20)")
+    _send(config, f"style {style}" if style else "toggle")
 
 
 def note(config: cfg.Config, _args: argparse.Namespace) -> None:

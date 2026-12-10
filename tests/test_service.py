@@ -126,3 +126,62 @@ def test_hotkeys_include_history_and_notes(service, monkeypatch):
     service.listen_for_hotkeys(False)
     assert list(heard[0]) == ["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+n"]
     assert heard[0]["<ctrl>+<alt>+n"] == service.note
+
+
+def test_style_command_starts_that_style(service, monkeypatch):
+    from jargon.daemon import Job
+
+    jobs = []
+    monkeypatch.setattr(service.daemon, "toggle", jobs.append)
+    service._handle("style email")
+    assert jobs == [Job(style="email")]
+
+
+def test_styles_apply_to_the_recordings_text(monkeypatch, tmp_path):
+    from jargon import pipeline
+    from jargon.daemon import Job
+
+    monkeypatch.setattr(pipeline, "styles_file", lambda: tmp_path / "styles.toml")
+    monkeypatch.setattr(pipeline, "vocabulary_file", lambda: tmp_path / "vocabulary.txt")
+    (tmp_path / "styles.toml").write_text(
+        "[default]\nremove_fillers = true\n[shout]\nhotkey = 'ctrl+alt+s'\nlowercase = true\n"
+    )
+    assert pipeline.build(Job())("Um, Hello There.") == "Hello There."
+    assert pipeline.build(Job(style="shout"))("Um, Hello There.") == "um, hello there."
+
+
+def test_style_hotkeys_follow_the_file(service, monkeypatch, tmp_path):
+    from jargon import hotkey, pipeline
+    from jargon.daemon import Job
+
+    heard, jobs, shown = [], [], []
+    path = tmp_path / "styles.toml"
+    monkeypatch.setattr(pipeline, "styles_file", lambda: path)
+    monkeypatch.setattr(cli.cfg, "IS_LINUX", False)
+    monkeypatch.setattr(hotkey, "listen", lambda keys, types: heard.append(keys) or (lambda: None))
+    monkeypatch.setattr(service.daemon, "toggle", jobs.append)
+    service.on_output = shown.append
+
+    service.check_styles(False)  # no file: nothing to listen for again
+    assert heard == []
+    path.write_text("[email]\nhotkey = 'ctrl+alt+e'\n")
+    service.check_styles(False)
+    heard[-1]["<ctrl>+<alt>+e"]()
+    assert jobs == [Job(style="email")]
+
+    import os
+
+    path.write_text("[email]\nhotkey = 'ctrl+alt+j'\n")  # clashes with dictation
+    os.utime(path, (1, 1))
+    service.check_styles(False)
+    assert "<ctrl>+<alt>+e" not in heard[-1] and "already used" in shown[-1]
+
+
+def test_toggle_style_names_are_checked(monkeypatch):
+    sent = []
+    monkeypatch.setattr(cli, "_send", lambda config, command: sent.append(command))
+    cli.main(["toggle", "--style", "email"])
+    cli.main(["toggle"])
+    assert sent == ["style email", "toggle"]
+    with pytest.raises(SystemExit):
+        cli.main(["toggle", "--style", "a very long name that will not fit"])

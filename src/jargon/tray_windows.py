@@ -35,6 +35,7 @@ class Tray:
         self._settings = settings
         self._hotkey = hotkey
         self._state = State.IDLE
+        self._style = ""
         self._result = ""
         self._asking = threading.Lock()  # one Change shortcut box at a time
         self._images = {state: ui.microphone(colour) for state, colour in ui.COLOURS.items()}
@@ -70,15 +71,15 @@ class Tray:
 
     # Called from any thread.
 
-    def show(self, state: State) -> None:
-        self._state = state
+    def show(self, state: State, style: str = "") -> None:
+        self._state, self._style = state, style
         if state is not State.IDLE:
             self._result = ""
         self._icon.icon = self._images[state]
         self._refresh()
 
     def show_result(self, how: str) -> None:
-        self._result = ui.RESULTS.get(how, "")
+        self._result = ui.result(how)
         self._refresh()
 
     def show_history(self, entries: list) -> None:
@@ -124,7 +125,7 @@ class Tray:
         threading.Thread(target=run, daemon=True).start()
 
     def _status(self) -> str:
-        return ui.status(self._state, self._result, describe(self._hotkey))
+        return ui.status(self._state, self._result, describe(self._hotkey), self._style)
 
     def _opener(self, label: str) -> Callable[[], None]:
         return lambda: self._on_open(label)

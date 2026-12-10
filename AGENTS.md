@@ -69,6 +69,12 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   starts) is written once to a dated `.md` in Documents/Jargon Notes and opened with the
   default editor, on all three systems (no Apple Notes, so no new macOS permission). It
   ignores phrase mode and goes into history like any other dictation.
+- **Styles are rules in styles.toml.** `[default]` is Custom Instructions (the dictate hotkey
+  and notes). Rules run in a fixed order: replace, fillers, lowercase, capitalise, full stop,
+  bullets. The file is reread for each recording; a watcher thread reloads its hotkeys every
+  2 s (on macOS they are registered on the main thread). Any mistake, including a hotkey
+  clash, makes every style plain and shows the reason in the menu. Names are short because
+  Linux sends `style NAME` over the 64-byte IPC line; GNOME gets a `jargon-style-NAME` binding.
 - **Same app everywhere.** The three menus have the same items, wording (`ui.py`), icons and
   "Change shortcut…" box (native on each: an alert on macOS, zenity on Linux, tkinter on
   Windows). Only macOS has "Permissions…", because only macOS needs one. Keep them in step.

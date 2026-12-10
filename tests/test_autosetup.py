@@ -39,3 +39,30 @@ def test_launch_respects_start_at_login(monkeypatch):
     monkeypatch.setattr(autosetup, "set_start_at_login", asked.append)
     autosetup.run(5000, start_at_login=False)
     assert asked == [False]
+
+
+def test_style_shortcuts_are_added_and_removed(monkeypatch):
+    from jargon import autosetup
+
+    folder = autosetup.GNOME_FOLDER
+    store = {"list": str([f"{folder}jargon/", f"{folder}jargon-style-old/"])}
+    calls = []
+
+    def gsettings(*args):
+        calls.append(args)
+        if args[:3] == ("get", autosetup.GNOME_SCHEMA, "custom-keybindings"):
+            return store["list"]
+        if args[:3] == ("set", autosetup.GNOME_SCHEMA, "custom-keybindings"):
+            store["list"] = args[3]
+        return ""
+
+    monkeypatch.setattr(autosetup, "IS_LINUX", True)
+    monkeypatch.setattr(autosetup.shutil, "which", lambda name: "/usr/bin/gsettings")
+    monkeypatch.setattr(autosetup, "_gsettings", gsettings)
+    autosetup.set_style_shortcuts(47811, {"<ctrl>+<alt>+e": "email"})
+    assert store["list"] == str([f"{folder}jargon/", f"{folder}jargon-style-email/"])
+    email = f"{autosetup.GNOME_SCHEMA}.custom-keybinding:{folder}jargon-style-email/"
+    assert ("set", email, "binding", "<Control><Alt>e") in calls
+    assert ("set", email, "command", autosetup.toggle_command(47811, "style email")) in calls
+    old = f"{autosetup.GNOME_SCHEMA}.custom-keybinding:{folder}jargon-style-old/"
+    assert ("reset-recursively", old) in calls

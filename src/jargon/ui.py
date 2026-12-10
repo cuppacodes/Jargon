@@ -30,9 +30,11 @@ REJECTED = "That shortcut didn't work"
 RUNNING = "Jargon is running"
 RECENT = "Recent"
 EDIT_VOCABULARY = "Edit vocabulary…"
+EDIT_STYLES = "Edit styles…"
+CUSTOM_INSTRUCTIONS = "Custom instructions…"  # the default style, in the same file
 OPEN_NOTES = "Open notes folder"
 # Items that open the user's own files, in menu order; each menu calls on_open(item).
-FILE_ITEMS = [EDIT_VOCABULARY, OPEN_NOTES]
+FILE_ITEMS = [CUSTOM_INSTRUCTIONS, EDIT_STYLES, EDIT_VOCABULARY, OPEN_NOTES]
 RECENT_LENGTH = 40  # characters of each dictation shown in the Recent menu
 
 
@@ -44,12 +46,21 @@ def recent_label(when: datetime, text: str) -> str:
     return f"{when:%H:%M}  {short}"
 
 
-def status(state: State, result: str, shortcut: str) -> str:
-    """The menu's first line. shortcut: e.g. 'Ctrl+Alt+J', or empty if there is none."""
+def result(how: str) -> str:
+    """How a dictation was delivered ("copied", ...), or a problem to show as it is."""
+    return RESULTS.get(how, how)
+
+
+def status(state: State, result: str, shortcut: str, style: str = "") -> str:
+    """The menu's first line. shortcut: e.g. 'Ctrl+Alt+J', or empty if there is none.
+
+    style: the recording's style, shown unless it is the default one.
+    """
     if state is State.TRANSCRIBING:
         return "Transcribing…"
     if state is State.RECORDING:
-        return f"Recording… press {shortcut} to stop" if shortcut else "Recording…"
+        recording = f"Recording ({style})…" if style and style != "default" else "Recording…"
+        return f"{recording} press {shortcut} to stop" if shortcut else recording
     return result or (f"Ready — press {shortcut} to dictate" if shortcut else "Ready")
 
 

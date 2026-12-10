@@ -116,6 +116,33 @@ def _set_login_linux(on: bool) -> None:
     autostart.write_text(autostart_entry(launcher()))
 
 
+STYLE_FOLDER = "jargon-style-"
+
+
+def set_style_shortcuts(port: int, hotkeys: dict[str, str]) -> None:
+    """One GNOME shortcut per style (hotkey -> style name); removes those of styles now gone."""
+    if not IS_LINUX or shutil.which("gsettings") is None:
+        return
+    from jargon.hotkey import to_gnome
+
+    wanted = {f"{GNOME_FOLDER}{STYLE_FOLDER}{name}/": (name, key) for key, name in hotkeys.items()}
+    paths = ast.literal_eval(
+        _gsettings("get", GNOME_SCHEMA, "custom-keybindings").removeprefix("@as ").strip()
+    )
+    for path in paths:
+        if STYLE_FOLDER in path and path not in wanted:
+            _gsettings("reset-recursively", f"{GNOME_SCHEMA}.custom-keybinding:{path}")
+    kept = [p for p in paths if STYLE_FOLDER not in p or p in wanted]
+    new = kept + [p for p in wanted if p not in kept]
+    if new != paths:
+        _gsettings("set", GNOME_SCHEMA, "custom-keybindings", str(new))
+    for path, (name, key) in wanted.items():
+        schema = f"{GNOME_SCHEMA}.custom-keybinding:{path}"
+        _gsettings("set", schema, "name", f"Jargon: dictate in the {name} style")
+        _gsettings("set", schema, "command", toggle_command(port, f"style {name}"))
+        _gsettings("set", schema, "binding", to_gnome(key))
+
+
 def _setup_gnome_shortcut(port: int) -> None:
     if shutil.which("gsettings") is None:
         return  # not GNOME: the user binds `jargon toggle` themselves
