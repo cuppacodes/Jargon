@@ -1,8 +1,9 @@
 """Styles: named sets of rules for the text, each with its own hotkey, in styles.toml.
 
 The style named `default` is Custom Instructions: the normal dictate hotkey and new notes use
-it. A style's `instruction` is free text for the optional rewriter (see rewriter.py); the rules
-here always work, without it.
+it. A style's `instruction` is free text for the optional rewriter (rewriter.py), and its
+`translate` a language for the optional translator (translator.py); the rules here always
+work, without either.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ EXAMPLE = """\
 #   bullets          one "- " line per sentence
 #   replace          exact words to swap, e.g. replace = { "gonna" = "going to" }
 # instruction = "..."  free text for the optional rewriter, e.g. "Make it more formal."
+# translate = "fr"     into de, el, es, fr, it, nl, pl, pt or ro, with the optional translator
+#                      (the rewriter is too small to translate well)
 # hotkey = "ctrl+alt+e"  (ctrl+option+e on macOS) dictates in that style
 
 [default]
@@ -39,6 +42,10 @@ EXAMPLE = """\
 # capitalise = true
 # full_stop = true
 # instruction = "Rewrite as a short, polite email. Keep my wording where possible."
+
+# [french]
+# hotkey = "ctrl+alt+f"
+# translate = "fr"
 
 # [bullets]
 # hotkey = "ctrl+alt+b"
@@ -61,6 +68,7 @@ class Style:
     bullets: bool = False
     replace: dict[str, str] = field(default_factory=dict)
     instruction: str = ""
+    translate: str = ""  # a language code from translator.LANGUAGES
 
     def apply(self, text: str) -> str:
         """The rules, always in this order."""
@@ -149,6 +157,11 @@ def _check(raw: dict, taken: tuple[str, ...]) -> dict[str, Style]:
                 ok = isinstance(value, dict) and all(isinstance(v, str) for v in value.values())
                 if not ok:
                     raise StyleError(f'[{name}] replace must look like {{ "from" = "to" }}')
+            elif key == "translate":
+                from jargon.translator import LANGUAGES
+
+                if value not in LANGUAGES:
+                    raise StyleError(f"[{name}] translate must be one of {', '.join(LANGUAGES)}")
             elif key == "instruction":
                 if not isinstance(value, str):
                     raise StyleError(f"[{name}] instruction must be text in quotes")

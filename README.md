@@ -101,6 +101,23 @@ Changes apply within a couple of seconds; if the file has a mistake, the menu sa
 and the text is left plain. On Linux each style's hotkey becomes a GNOME shortcut for
 `jargon toggle --style NAME`.
 
+**Rewriting and translating (optional):** a style can also have an `instruction` ("Rewrite as
+a short, polite email") or `translate = "fr"`. These need a model, downloaded from the menu
+once and then run on your computer; nothing is sent anywhere. The whole text is rewritten or
+translated at the end of the dictation, even with "Type as I pause" on, and if it fails or
+takes over 30 seconds you get the text as the style's rules left it.
+
+| Menu item | Model | Download | Speed (Apple M-series) |
+|---|---|---|---|
+| Download rewriter: faster | Qwen3.5 0.8B, 4-bit | 0.55 GB | 2–5 s a dictation |
+| Download rewriter: better | Qwen3.5 2B, 4-bit | 1.5 GB | 5–13 s, fewer mistakes |
+| Download translator | versorMT-EU10 | 90 MB | under 1 s |
+
+The translator turns English into German, Greek, Spanish, French, Italian, Dutch, Polish,
+Portuguese or Romanian. The rewriters can be told to translate, but they make mistakes that
+change the meaning. On the command line: `jargon download --rewriter small` (or `large`) and
+`jargon download --translator`.
+
 **Your own words:** choose **Edit vocabulary…** in the menu. It opens `vocabulary.txt` (in
 the same folder as the config file) with examples. Put one word or name per line, and Jargon
 fixes near misses after transcribing (`Kubernetis` → `Kubernetes`); or write exactly what it
@@ -289,6 +306,8 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `editing.py` | Opens your files (vocabulary, styles, notes) in your editor |
 | `notes.py` | Dictating to a new note |
 | `styles.py` | Styles: rules for the text, each with its own hotkey |
+| `rewriter.py` | The optional rewriter (Qwen3.5 on onnxruntime) |
+| `translator.py` | The optional translator (versorMT-EU10 in NumPy) |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
 | `tray_windows.py` | Windows system-tray icon |
@@ -306,3 +325,13 @@ Jargon is [GPL-3.0-or-later](LICENSE).
 Model: [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA,
 licensed [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) (ONNX export by
 [istupakov](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx)).
+
+Optional rewriter: [Qwen3.5 0.8B and 2B](https://huggingface.co/Qwen) by the Qwen team,
+licensed Apache 2.0 (ONNX exports by [onnx-community](https://huggingface.co/onnx-community)).
+
+Optional translator: built with [versorMT-EU10](https://huggingface.co/software-mansion/versorMT-EU10)
+by Software Mansion S.A. ([ai.swmansion.com](https://ai.swmansion.com)). Its weights are under
+the [Software Mansion AI License](https://ai.swmansion.com/license/v1.0), a copy of which is
+downloaded with them: free for people and organisations with under US$1M yearly revenue;
+larger companies need Software Mansion's licence to use it for work. Jargon's NumPy version of
+the network follows their Apache 2.0 reference code. Jargon never bundles these models.

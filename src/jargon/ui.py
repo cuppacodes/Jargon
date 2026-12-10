@@ -12,7 +12,12 @@ from jargon.hotkey import example
 
 # The menu-bar/tray microphone. macOS draws the idle one in black and tints it to suit the
 # menu bar; Windows and Linux use light grey, for their dark panels.
-COLOURS = {State.IDLE: "#e8e8e8", State.RECORDING: "#e5383b", State.TRANSCRIBING: "#f4a261"}
+COLOURS = {
+    State.IDLE: "#e8e8e8",
+    State.RECORDING: "#e5383b",
+    State.TRANSCRIBING: "#f4a261",
+    State.REWRITING: "#9b5de5",
+}
 APP_BACKGROUND = "#1f2937"  # the app icon: a white microphone on this (as packaging/app/jargon.svg)
 
 PASTE = "Cmd+V" if IS_MACOS else "Ctrl+V"
@@ -33,8 +38,35 @@ EDIT_VOCABULARY = "Edit vocabulary…"
 EDIT_STYLES = "Edit styles…"
 CUSTOM_INSTRUCTIONS = "Custom instructions…"  # the default style, in the same file
 OPEN_NOTES = "Open notes folder"
-# Items that open the user's own files, in menu order; each menu calls on_open(item).
-FILE_ITEMS = [CUSTOM_INSTRUCTIONS, EDIT_STYLES, EDIT_VOCABULARY, OPEN_NOTES]
+DOWNLOAD_SMALL = "Download rewriter: faster (0.55 GB)…"
+DOWNLOAD_LARGE = "Download rewriter: better (1.5 GB)…"
+DOWNLOAD_TRANSLATOR = "Download translator (90 MB)…"
+DOWNLOAD, DOWNLOAD_TITLE = "Download", "Download"
+# Items that open the user's own files or fetch an optional model, in menu order; each menu
+# calls on_open(item).
+FILE_ITEMS = [
+    CUSTOM_INSTRUCTIONS,
+    EDIT_STYLES,
+    EDIT_VOCABULARY,
+    OPEN_NOTES,
+    DOWNLOAD_SMALL,
+    DOWNLOAD_LARGE,
+    DOWNLOAD_TRANSLATOR,
+]
+REWRITER_TEXT = (
+    "Styles with an instruction (in styles.toml) are rewritten on this computer by Qwen3.5 "
+    "{size} (Apache 2.0 licence), a {download} download. Nothing is sent anywhere."
+)
+TRANSLATOR_TEXT = (
+    'Styles with translate = "fr" (or de, el, es, it, nl, pl, pt, ro) are translated on this '
+    "computer by versorMT-EU10 by Software Mansion S.A. (ai.swmansion.com), a 90 MB download.\n\n"
+    "Its licence is free for people and organisations with under US$1M yearly revenue. Larger "
+    "companies need Software Mansion's own licence to use it for work."
+)
+NEEDS = {
+    "rewriter": "Styles with an instruction need the rewriter: download it from this menu",
+    "translator": "Styles that translate need the translator: download it from this menu",
+}
 RECENT_LENGTH = 40  # characters of each dictation shown in the Recent menu
 
 
@@ -58,6 +90,8 @@ def status(state: State, result: str, shortcut: str, style: str = "") -> str:
     """
     if state is State.TRANSCRIBING:
         return "Transcribing…"
+    if state is State.REWRITING:
+        return "Rewriting…"
     if state is State.RECORDING:
         recording = f"Recording ({style})…" if style and style != "default" else "Recording…"
         return f"{recording} press {shortcut} to stop" if shortcut else recording

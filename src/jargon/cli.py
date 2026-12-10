@@ -27,7 +27,13 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("status", help="show whether the daemon is idle, recording or busy")
     transcribe = commands.add_parser("transcribe", help="transcribe a WAV file (to check a setup)")
     transcribe.add_argument("file", help="path to a .wav file")
-    commands.add_parser("download", help="download the speech model")
+    fetch_parser = commands.add_parser("download", help="download the speech model")
+    fetch_parser.add_argument(
+        "--rewriter", choices=["small", "large"], help="instead, the optional rewriter"
+    )
+    fetch_parser.add_argument(
+        "--translator", action="store_true", help="instead, the optional translator"
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -142,6 +148,12 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     service.on_state_change = ui.show
     service.on_output = ui.show_result
     service.on_history = ui.show_history
+    if cfg.IS_LINUX:
+        from jargon.notify_linux import confirm
+
+        service.confirm = confirm
+    else:
+        service.confirm = ui.confirm
     if cfg.IS_MACOS:
         from PyObjCTools import AppHelper
 
@@ -160,14 +172,16 @@ class _Service:
     """The daemon, its localhost server and (on Windows/macOS) its hotkey listener."""
 
     def __init__(self, config: cfg.Config) -> None:
-        from jargon import pipeline
         from jargon.audio import Recorder
         from jargon.daemon import Daemon
         from jargon.feedback import Feedback
         from jargon.history import History
+        from jargon.rewriter import Rewriter
         from jargon.transcriber import Transcriber
+        from jargon.translator import Translator
 
         self.on_state_change: Callable[..., None] = lambda state, style="": None
+        self.confirm: Callable[[str, str, str], bool] = lambda title, text, yes: False  # the menu's
         self.on_main: Callable[..., None] = lambda job, *args: job(*args)  # macOS: main thread
         self.port, self.style_hotkeys = config.port, {}
         self._styles_seen: float | None = -1.0
@@ -177,6 +191,10 @@ class _Service:
         self.hotkey, self.history_hotkey = config.hotkey, config.history_hotkey
         self.note_hotkey, self.notes_folder = config.note_hotkey, config.notes_folder
         self.history = History(config.history)
+        self.rewriter = Rewriter(config.threads, config.idle_unload_minutes * 60)
+        self.translator = Translator(config.idle_unload_minutes * 60)
+        self._told: set[str] = set()  # what is missing, already said once
+        self._notice = ""  # shown in place of the next result
         self.feedback = Feedback(config.sounds)
         self.output = self._output(config)
         self.daemon = Daemon(
@@ -189,7 +207,7 @@ class _Service:
             idle_unload_seconds=config.idle_unload_minutes * 60,
             on_state_change=lambda state: self.on_state_change(state, self.daemon.job.style),
             on_dictation=self._remember,
-            text_steps=pipeline.build,
+            text_steps=self._text_steps,
             save_note=self._save_note,
         )
         try:
@@ -264,8 +282,59 @@ class _Service:
         path = notes.save(text, notes.folder(self.notes_folder))
         log.info("Saved a note: %s", path.name)
         editing.show(path)
-        self.on_output("note")
+        self._report("note")
         return "note"
+
+    def _text_steps(self, job: object) -> Callable[[str], str]:
+        from jargon import pipeline, rewriter, translator
+
+        return pipeline.build(
+            job,
+            self.rewriter.rewrite if rewriter.installed() else None,
+            self.translator.translate if translator.installed() else None,
+            self._missing,
+        )
+
+    def _missing(self, what: str) -> None:
+        """A style needs a model that isn't downloaded: say so once, after the dictation."""
+        if what not in self._told:
+            from jargon import ui
+
+            self._told.add(what)
+            self._notice = ui.NEEDS[what]
+
+    def _report(self, how: str) -> None:
+        notice, self._notice = self._notice, ""
+        self.on_output(notice or how)
+
+    def download(self, item: str) -> None:
+        """One of the menu's download items: ask, then fetch in the background."""
+        import threading
+
+        from jargon import rewriter, translator, ui
+
+        if item == ui.DOWNLOAD_TRANSLATOR:
+            what, fetch, text = "translator", translator.download, ui.TRANSLATOR_TEXT
+        else:
+            size = rewriter.LARGE if item == ui.DOWNLOAD_LARGE else rewriter.SMALL
+            what, fetch = "rewriter", lambda: rewriter.download(size)
+            params = {"size": "2B" if size is rewriter.LARGE else "0.8B", "download": size.size}
+            text = ui.REWRITER_TEXT.format(**params)
+        if not self.confirm(f"Download the {what}?", text, ui.DOWNLOAD):
+            return
+
+        def run() -> None:
+            self.on_output(f"Downloading the {what}…")
+            try:
+                fetch()
+            except Exception:
+                log.exception("Could not download the %s", what)
+                self.on_output(f"Could not download the {what} (see the log)")
+                return
+            self._told.discard(what)
+            self.on_output(f"The {what} is ready")
+
+        threading.Thread(target=run, daemon=True).start()
 
     def again(self) -> None:
         """Deliver the latest dictation again, as the next one would be (or the error sound)."""
@@ -294,7 +363,9 @@ class _Service:
         """One of the menu's items for the user's own files (ui.FILE_ITEMS)."""
         from jargon import editing, pipeline, ui, vocabulary
 
-        if item in (ui.EDIT_STYLES, ui.CUSTOM_INSTRUCTIONS):
+        if item in (ui.DOWNLOAD_SMALL, ui.DOWNLOAD_LARGE, ui.DOWNLOAD_TRANSLATOR):
+            self.download(item)
+        elif item in (ui.EDIT_STYLES, ui.CUSTOM_INSTRUCTIONS):
             from jargon import styles
 
             editing.edit(pipeline.styles_file(), styles.EXAMPLE)
@@ -319,7 +390,7 @@ class _Service:
 
         def deliver(text: str) -> str:
             how = output(text)
-            self.on_output(how)
+            self._report(how)
             return how
 
         return deliver
@@ -389,11 +460,20 @@ def transcribe_file(config: cfg.Config, args: argparse.Namespace) -> None:
         sys.exit(f"jargon: {e}")
 
 
-def fetch(_config: cfg.Config, _args: argparse.Namespace) -> None:
+def fetch(_config: cfg.Config, args: argparse.Namespace) -> None:
+    from jargon import rewriter, translator
     from jargon.transcriber import download
 
-    target = cfg.models_dir() / cfg.MODEL
-    print(f"Downloading {cfg.MODEL} to {target} ...")
+    if getattr(args, "rewriter", None):
+        size = rewriter.SIZES[args.rewriter]
+        target, download = size.folder(), lambda _: rewriter.download(size)
+    elif getattr(args, "translator", False):
+        print("versorMT-EU10 is by Software Mansion S.A. (ai.swmansion.com); its licence is in")
+        print("the download. Companies over US$1M yearly revenue need their licence for work.")
+        target, download = translator.folder(), lambda _: translator.download()
+    else:
+        target = cfg.models_dir() / cfg.MODEL
+    print(f"Downloading to {target} ...")
     try:
         download(target)
     except Exception as e:

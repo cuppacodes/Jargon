@@ -43,6 +43,19 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **Runtime model.** A daemon on TCP 127.0.0.1:47811. The model unloads after 10 idle
   minutes and recordings are capped at 2 minutes. No network access at runtime; only
   `jargon download` fetches.
+- **Rewriting and translating are optional downloads, never bundled.** Chosen by measuring
+  ten dictations on a Mac. Rewriter: Qwen3.5 (Apache 2.0) on onnxruntime, two sizes, 0.8B
+  (0.55 GB, 2–5 s) and 2B (1.5 GB, 5–13 s, made nothing up); neither translates reliably (the
+  0.8B once reversed a sentence's meaning). Translator: versorMT-EU10 (45M parameters,
+  under 1 s), reimplemented in NumPy from its reference code and checked to give the same
+  translations; its weights are free under US$1M revenue only, so the menu says so before
+  downloading and the README credits Software Mansion. Ruled out: Gemma 3 (Google's own
+  terms), Gemma 4 E2B (2.3–3.6 GB), Liquid AI's LFM (revenue licence), llama-cpp-python (no
+  wheels). The runtime is still offline; only the download items and `jargon download` fetch.
+- **The small rewriter sometimes refuses** ("I cannot fulfill this request") when the text
+  doesn't suit the instruction. The system prompt forbids it, and `rewriter.clean` treats a
+  reply that still starts like that as a failure, so the text arrives as the rules left it,
+  with the error sound. It also strips "Here is the rewritten text:" openings.
 - **Unsigned builds, no paid developer accounts.** Each app is built on its own OS.
 - **No CI.** No GitHub Actions; everything runs locally.
 - **Keep code simple and clean.**
@@ -119,5 +132,7 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 3. **NixOS.** Run `nix build` again and try the Home Manager module on a real system.
 4. **Android.** Measure speed and memory on a real phone, then add a keyboard with a mic button
    that types into any app. Release builds are signed with the local debug key for now.
-5. **Phrase pause length.** It's 0.7 s (`PHRASE_PAUSE_SECONDS` in `trim.py`). It
+5. **Rewriter and translator on Windows.** Check the three download items (tkinter boxes),
+   and the speed of both rewriter sizes on an ordinary PC.
+6. **Phrase pause length.** It's 0.7 s (`PHRASE_PAUSE_SECONDS` in `trim.py`). It
    could be longer or configurable.

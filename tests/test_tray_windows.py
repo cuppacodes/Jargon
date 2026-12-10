@@ -1,6 +1,7 @@
 """The Windows tray menu, with a stand-in for pystray (which only installs on Windows)."""
 
 import sys
+import threading
 import types
 
 import pytest
@@ -108,4 +109,7 @@ def test_edit_vocabulary(tray):
     tray, _ = tray
     item = next(i for i in tray._icon.menu.items if i.label() == "Edit vocabulary…")
     item.action()
+    for thread in threading.enumerate():  # it opens in its own thread
+        if thread is not threading.current_thread():
+            thread.join(timeout=2)
     assert tray.opened == ["Edit vocabulary…"]

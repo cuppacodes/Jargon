@@ -185,3 +185,111 @@ def test_toggle_style_names_are_checked(monkeypatch):
     assert sent == ["style email", "toggle"]
     with pytest.raises(SystemExit):
         cli.main(["toggle", "--style", "a very long name that will not fit"])
+
+
+def test_instructions_need_the_rewriter(monkeypatch, tmp_path):
+    from jargon import pipeline
+    from jargon.daemon import Job
+
+    monkeypatch.setattr(pipeline, "styles_file", lambda: tmp_path / "styles.toml")
+    monkeypatch.setattr(pipeline, "vocabulary_file", lambda: tmp_path / "vocabulary.txt")
+    (tmp_path / "styles.toml").write_text(
+        "[formal]\nfull_stop = true\ninstruction = 'Be formal.'\n"
+    )
+    without = pipeline.build(Job(style="formal"))
+    assert without("hi") == "hi." and not hasattr(without, "finish")
+    rewrite = pipeline.build(Job(style="formal"), lambda how, text: f"[{how}] {text}")
+    assert rewrite.finish(rewrite("hi")) == "[Be formal.] hi."
+
+
+def _style(monkeypatch, tmp_path, toml):
+    from jargon import pipeline
+
+    monkeypatch.setattr(pipeline, "styles_file", lambda: tmp_path / "styles.toml")
+    monkeypatch.setattr(pipeline, "vocabulary_file", lambda: tmp_path / "vocabulary.txt")
+    (tmp_path / "styles.toml").write_text(toml)
+
+
+def test_rewrite_then_translate_once_at_the_end(monkeypatch, tmp_path):
+    from jargon import pipeline
+    from jargon.daemon import Job
+
+    _style(monkeypatch, tmp_path, "[fr]\ninstruction = 'Be formal.'\ntranslate = 'fr'\n")
+    steps = pipeline.build(
+        Job(style="fr"), lambda how, text: f"{text} ({how})", lambda text, to: f"[{to}] {text}"
+    )
+    assert steps.finish(steps("hi")) == "[fr] hi (Be formal.)"
+
+
+def test_missing_models_are_named(monkeypatch, tmp_path):
+    from jargon import pipeline
+    from jargon.daemon import Job
+
+    _style(monkeypatch, tmp_path, "[fr]\ninstruction = 'Be formal.'\ntranslate = 'fr'\n")
+    missing = []
+    steps = pipeline.build(Job(style="fr"), missing=missing.append)
+    assert missing == ["rewriter", "translator"] and not hasattr(steps, "finish")
+
+
+def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypatch, tmp_path):
+    from jargon import rewriter, ui
+    from jargon.daemon import Job
+
+    _style(monkeypatch, tmp_path, "[formal]\ninstruction = 'Be formal.'\n")
+    monkeypatch.setattr(rewriter, "installed", lambda: None)
+    shown = []
+    service.on_output = shown.append
+    for _ in range(2):
+        service._text_steps(Job(style="formal"))
+        service.output("hello")
+    assert shown == [ui.NEEDS["rewriter"], "copied"]
+
+
+def test_downloads_ask_first(service, monkeypatch):
+    import threading
+
+    from jargon import rewriter, translator, ui
+
+    fetched, asked, shown = [], [], []
+    monkeypatch.setattr(rewriter, "download", lambda size: fetched.append(size.name))
+    monkeypatch.setattr(translator, "download", lambda: fetched.append("translator"))
+    service.on_output = shown.append
+    service.confirm = lambda title, text, yes: asked.append(text) or len(asked) > 1
+    service.open_file(ui.DOWNLOAD_TRANSLATOR)  # the first box is cancelled
+    service.open_file(ui.DOWNLOAD_TRANSLATOR)
+    service.open_file(ui.DOWNLOAD_LARGE)
+    for thread in threading.enumerate():
+        if thread is not threading.current_thread():
+            thread.join(timeout=2)
+    assert "US$1M" in asked[0] and "Software Mansion" in asked[0] and "1.5 GB" in asked[2]
+    assert sorted(fetched) == ["large", "translator"]
+    assert "The translator is ready" in shown and "The rewriter is ready" in shown
+
+
+def test_download_command_fetches_the_optional_models(monkeypatch):
+    from jargon import rewriter, translator
+
+    fetched = []
+    monkeypatch.setattr(rewriter, "download", lambda size: fetched.append(size.name))
+    monkeypatch.setattr(translator, "download", lambda: fetched.append("translator"))
+    cli.main(["download", "--rewriter", "small"])
+    cli.main(["download", "--translator"])
+    assert fetched == ["small", "translator"]
+
+
+def test_linux_question_box(monkeypatch):
+    from jargon import notify_linux
+
+    calls = []
+
+    class Done:
+        def __init__(self, code):
+            self.returncode = code
+
+    monkeypatch.setattr(
+        notify_linux.subprocess, "run", lambda args, env: calls.append(args) or Done(0)
+    )
+    assert notify_linux.confirm("Download the translator?", "It is 90 MB.", "Download")
+    assert calls[0][:2] == ["zenity", "--question"] and "--ok-label=Download" in calls[0]
+    monkeypatch.setattr(notify_linux.subprocess, "run", lambda args, env: Done(1))
+    assert not notify_linux.confirm("Download?", "", "Download")

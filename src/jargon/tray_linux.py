@@ -170,7 +170,7 @@ class Tray:
             STATUS_LINE: entry(
                 ui.status(self._state, self._result, shortcut, self._style), enabled=False
             ),
-            TOGGLE: entry(toggle, self._state is not State.TRANSCRIBING),
+            TOGGLE: entry(toggle, self._state in (State.IDLE, State.RECORDING)),
             LINE_0: line,
             RECENT: entry(ui.RECENT, bool(self._recent))
             | {"children-display": Variant("s", "submenu")},

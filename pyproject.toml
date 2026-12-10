@@ -18,6 +18,7 @@ dependencies = [
     "pystray>=0.19; sys_platform == 'win32'",  # tray icon
     "dbus-fast>=2.20; sys_platform == 'linux'",  # top-bar icon
     "pillow>=10",  # menu-bar/tray and app icons
+    "tokenizers>=0.23.3",
 ]
 
 [project.scripts]

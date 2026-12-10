@@ -94,3 +94,11 @@ def test_mistakes_are_explained_and_give_plain_text(tmp_path, toml, problem):
 
 def test_no_file_is_plain(tmp_path):
     assert load(tmp_path / "none.toml") == styles.Styles()
+
+
+def test_translate_takes_a_known_language(tmp_path):
+    path = tmp_path / "styles.toml"
+    path.write_text("[french]\ntranslate = 'fr'\n")
+    assert load(path).get("french").translate == "fr"
+    path.write_text("[klingon]\ntranslate = 'tlh'\n")
+    assert "translate must be one of" in load(path).problem

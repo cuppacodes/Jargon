@@ -402,3 +402,37 @@ def test_rule_styles_still_type_phrase_by_phrase():
     h.daemon.toggle()
     h.run_background()
     assert h.typed == ["First phrase.", "Second phrase."]
+
+
+def _rewriting(finish):
+    def steps(job):
+        f = lambda text: text  # noqa: E731
+        f.finish = finish
+        return f
+
+    return steps
+
+
+def test_an_instruction_rewrites_the_whole_text_once_even_in_phrase_mode():
+    rewrites, states = [], []
+    h = phrase_harness(text_steps=_rewriting(lambda text: rewrites.append(text) or text.upper()))
+    h.daemon._on_state_change = lambda state: states.append(state.value)
+    h.daemon.toggle()
+    h.daemon._poll_phrases()
+    h.daemon._poll_phrases()
+    h.daemon.toggle()
+    h.run_background()
+    assert rewrites == ["first phrase second phrase"]
+    assert h.typed == ["FIRST PHRASE SECOND PHRASE"]
+    assert states[-2:] == ["rewriting", "idle"]
+
+
+def test_a_failed_rewrite_delivers_the_text_and_plays_the_error_sound():
+    def broken(text):
+        raise TimeoutError
+
+    h = Harness(text_steps=_rewriting(broken))
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    assert h.typed == ["hello world"] and h.feedback.events[-1] == "error"

@@ -17,7 +17,7 @@ is_linux = not (is_mac or is_windows)
 datas = [(model_dir, f"models/{model_name}")]
 binaries = []
 hiddenimports = []
-for package in ("onnx_asr", "onnxruntime", *(["dbus_fast"] if is_linux else [])):
+for package in ("onnx_asr", "onnxruntime", "tokenizers", *(["dbus_fast"] if is_linux else [])):
     d, b, h = collect_all(package)
     datas += d
     binaries += b

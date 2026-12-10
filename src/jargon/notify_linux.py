@@ -42,6 +42,27 @@ def ask(title: str, text: str, answer: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def confirm(title: str, text: str, yes: str) -> bool:
+    """A GNOME question box; True if the user chose `yes`."""
+    try:
+        result = subprocess.run(
+            [
+                "zenity",
+                "--question",
+                f"--title={title}",
+                f"--text={text}",
+                f"--ok-label={yes}",
+                f"--cancel-label={ui.CANCEL}",
+                "--width=420",
+            ],
+            env=system_env(),
+        )
+    except OSError as e:
+        log.warning("Could not ask: %s", e)
+        return False
+    return result.returncode == 0
+
+
 def tell(title: str, text: str) -> None:
     try:
         subprocess.run(

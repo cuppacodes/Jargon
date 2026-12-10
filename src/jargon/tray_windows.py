@@ -50,7 +50,7 @@ class Tray:
                 item(
                     lambda _: ui.toggle_label(self._state, describe(self._hotkey)),
                     lambda: self._on_toggle(),
-                    enabled=lambda _: self._state is not State.TRANSCRIBING,
+                    enabled=lambda _: self._state in (State.IDLE, State.RECORDING),
                     default=True,
                 ),
                 pystray.Menu.SEPARATOR,
@@ -128,7 +128,12 @@ class Tray:
         return ui.status(self._state, self._result, describe(self._hotkey), self._style)
 
     def _opener(self, label: str) -> Callable[[], None]:
-        return lambda: self._on_open(label)
+        # Its own thread: a download asks first, and that box must not hold up the tray.
+        return lambda: threading.Thread(target=self._on_open, args=(label,), daemon=True).start()
+
+    def confirm(self, title: str, text: str, yes: str) -> bool:
+        with self._asking:
+            return _confirm(title, text, yes)
 
     def _recent_item(self, entry: tuple) -> pystray.MenuItem:
         when, text = entry
@@ -182,6 +187,18 @@ def _ask(text: str) -> str | None:
     entry.select_range(0, "end")
     root.mainloop()
     return answer[0] if answer else None
+
+
+def _confirm(title: str, text: str, yes: str) -> bool:
+    import tkinter as tk
+    from tkinter import messagebox
+
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    answer = messagebox.askokcancel(title, f"{text}\n\nChoose OK to {yes.lower()}.", parent=root)
+    root.destroy()
+    return bool(answer)
 
 
 def _tell(problem: str) -> None:

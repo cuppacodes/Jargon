@@ -168,6 +168,10 @@ class MenuBar:
         self._hotkey = hotkey
         self._refresh()
 
+    def confirm(self, title: str, text: str, yes: str) -> bool:
+        """Called on the main thread, from a menu item."""
+        return self._alert(title, text, [yes, ui.CANCEL]) == OK
+
     def explain_permissions(self, always: bool = False) -> None:
         if not self._settings.config.types or may_type():
             if always:
@@ -198,7 +202,7 @@ class MenuBar:
         self._item.button().setImage_(self._icons[self._state])
         self._status.setTitle_(ui.status(self._state, self._result, shortcut, self._style))
         self._toggle.setTitle_(ui.toggle_label(self._state, shortcut))
-        self._toggle.setEnabled_(self._state is not State.TRANSCRIBING)
+        self._toggle.setEnabled_(self._state in (State.IDLE, State.RECORDING))
         for key, item in self._setting_items.items():
             item.setEnabled_(self._settings.is_available(key))
             item.setState_(int(self._settings.is_on(key)))  # checkmark

@@ -60,6 +60,7 @@ class State(enum.Enum):
     IDLE = "idle"
     RECORDING = "recording"
     TRANSCRIBING = "transcribing"
+    REWRITING = "rewriting"  # the optional rewriter is following a style's instruction
 
 
 def _in_thread(fn: Callable[[], None]) -> None:
@@ -227,7 +228,13 @@ class Daemon:
         by_phrase: bool,
         steps: Callable[[str], str] = lambda text: text,
     ) -> None:
-        """Transcribe queued audio in order until the end-of-dictation marker."""
+        """Transcribe queued audio in order until the end-of-dictation marker.
+
+        If `steps` has a `finish` (a style's instruction for the rewriter), the whole text goes
+        through it once at the end, so phrases are not delivered one by one.
+        """
+        finish: Callable[[str], str] | None = getattr(steps, "finish", None)
+        by_phrase = by_phrase and finish is None
         texts: list[str] = []
         failed = False
         held = np.zeros(0, dtype=np.float32)  # audio too faint to be sure of, so far
@@ -253,6 +260,14 @@ class Daemon:
                 failed = True
             if last:
                 break
+        if texts and finish:
+            with self._lock:
+                self._set_state(State.REWRITING)
+            try:
+                texts = [finish(" ".join(texts))]
+            except Exception:
+                log.exception("Rewriting failed; delivering the text as it was")
+                failed = True
         try:
             if texts and not by_phrase:
                 output(" ".join(texts))
