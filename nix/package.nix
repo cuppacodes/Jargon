@@ -24,10 +24,12 @@ python3Packages.buildPythonApplication {
   build-system = [ python3Packages.hatchling ];
 
   dependencies = with python3Packages; [
+    dbus-fast
     huggingface-hub
     numpy
     onnx-asr
     onnxruntime
+    pillow
     sounddevice
   ];
 

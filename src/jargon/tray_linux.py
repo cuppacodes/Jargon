@@ -1,0 +1,259 @@
+"""Linux top-bar icon: state, last result, phrase mode, shortcut and Quit (like the macOS menu bar).
+
+Speaks the two D-Bus interfaces desktops use for this, StatusNotifierItem (the icon) and
+dbusmenu (its menu). Ubuntu shows them out of the box; plain GNOME needs the AppIndicator
+extension, and without it Jargon simply runs with no icon.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import subprocess
+from collections.abc import Callable
+
+from dbus_fast import Message, MessageType, Variant
+from dbus_fast.aio import MessageBus
+
+from jargon.daemon import State
+from jargon.tray_icon import COLOURS, RESULTS, STATUS, microphone
+
+log = logging.getLogger(__name__)
+
+WATCHER = "org.kde.StatusNotifierWatcher"
+ITEM = "org.kde.StatusNotifierItem"
+ITEM_PATH = "/StatusNotifierItem"
+MENU = "com.canonical.dbusmenu"
+MENU_PATH = "/MenuBar"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+
+# Menu entry ids.
+STATUS_LINE, TOGGLE, LINE_1, PHRASE_MODE, CHANGE_SHORTCUT, LINE_2, QUIT = range(1, 8)
+
+
+def pixmap(colour: str, size: int) -> list:
+    """The microphone as StatusNotifierItem wants it: width, height, ARGB bytes."""
+    rgba = microphone(colour, size).tobytes()
+    argb = bytearray(len(rgba))
+    argb[0::4], argb[1::4], argb[2::4], argb[3::4] = rgba[3::4], rgba[0::4], rgba[1::4], rgba[2::4]
+    return [size, size, bytes(argb)]
+
+
+class Tray:
+    def __init__(
+        self,
+        shortcut: Callable[[], str],
+        on_toggle: Callable[[], None],
+        phrase_mode: bool,
+        on_change_phrase_mode: Callable[[bool], None],
+        types: bool,
+    ) -> None:
+        """shortcut: reads the current shortcut, e.g. 'Ctrl+Alt+J' (GNOME may change it any time).
+        types: whether text is typed rather than copied, which decides phrase mode's label.
+        """
+        self._read_shortcut = shortcut
+        self._shortcut = shortcut()
+        self._on_toggle = on_toggle
+        self._phrase_mode = phrase_mode
+        self._on_change_phrase_mode = on_change_phrase_mode
+        self._phrase_label = "Type as I pause" if types else "Transcribe as I pause"
+        self._state = State.IDLE
+        self._result = ""
+        self._icons = {s: [pixmap(c, size) for size in (24, 48)] for s, c in COLOURS.items()}
+        self._loop = asyncio.new_event_loop()
+        self._quit = asyncio.Event()
+        self._bus: MessageBus | None = None
+
+    # Called from any thread.
+
+    def show(self, state: State) -> None:
+        self._loop.call_soon_threadsafe(self._set_state, state)
+
+    def show_result(self, how: str) -> None:
+        self._loop.call_soon_threadsafe(self._set_result, RESULTS.get(how, ""))
+
+    def run(self) -> None:
+        """Show the icon and block until Quit."""
+        self._loop.run_until_complete(self._main())
+
+    # Everything below runs in the event loop.
+
+    async def _main(self) -> None:
+        try:
+            await self._connect()
+        except Exception:
+            log.exception("No top-bar icon; Jargon still works without it")
+        await self._quit.wait()
+        if self._bus:
+            self._bus.disconnect()
+
+    async def _connect(self) -> None:
+        self._bus = await MessageBus().connect()
+        self._bus.add_message_handler(self._handle)
+        # The top bar can start after Jargon (at login) or restart: register again when it does.
+        rule = f"type='signal',member='NameOwnerChanged',arg0='{WATCHER}'"
+        bus_name = "org.freedesktop.DBus"
+        await self._bus.call(
+            Message(
+                bus_name, "/org/freedesktop/DBus", bus_name, "AddMatch", signature="s", body=[rule]
+            )
+        )
+        self._register()
+
+    def _register(self) -> None:
+        self._bus.send(
+            Message(
+                WATCHER,
+                "/StatusNotifierWatcher",
+                WATCHER,
+                "RegisterStatusNotifierItem",
+                signature="s",
+                body=[self._bus.unique_name],
+            )
+        )
+
+    def _set_state(self, state: State) -> None:
+        self._state = state
+        if state is not State.IDLE:
+            self._result = ""
+        self._emit(ITEM_PATH, ITEM, "NewIcon")
+        self._refresh_menu()
+
+    def _set_result(self, result: str) -> None:
+        self._result = result
+        self._refresh_menu()
+
+    def _refresh_menu(self) -> None:
+        entries = [[i, props] for i, props in self._entries().items()]
+        self._emit(MENU_PATH, MENU, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)", [entries, []])
+
+    def _emit(self, path: str, interface: str, name: str, signature: str = "", body=()) -> None:
+        if self._bus and self._bus.connected:
+            self._bus.send(Message.new_signal(path, interface, name, signature, list(body)))
+
+    # What the icon and menu look like.
+
+    def _entries(self) -> dict[int, dict[str, Variant]]:
+        def entry(label: str, enabled: bool = True) -> dict[str, Variant]:
+            return {"label": Variant("s", label), "enabled": Variant("b", enabled)}
+
+        line = {"type": Variant("s", "separator")}
+        status = self._result if self._state is State.IDLE and self._result else STATUS[self._state]
+        verb = "Stop" if self._state is State.RECORDING else "Start"
+        keys = f" ({self._shortcut})" if self._shortcut else ""
+        return {
+            STATUS_LINE: entry(status, enabled=False),
+            TOGGLE: entry(f"{verb} dictation{keys}", self._state is not State.TRANSCRIBING),
+            LINE_1: line,
+            PHRASE_MODE: entry(self._phrase_label)
+            | {
+                "toggle-type": Variant("s", "checkmark"),
+                "toggle-state": Variant("i", int(self._phrase_mode)),
+            },
+            CHANGE_SHORTCUT: entry("Change shortcut…"),
+            LINE_2: line,
+            QUIT: entry("Quit Jargon"),
+        }
+
+    def _properties(self, interface: str) -> dict[str, Variant]:
+        if interface == MENU:
+            return {
+                "Version": Variant("u", 3),
+                "Status": Variant("s", "normal"),
+                "TextDirection": Variant("s", "ltr"),
+                "IconThemePath": Variant("as", []),
+            }
+        return {
+            "Category": Variant("s", "ApplicationStatus"),
+            "Id": Variant("s", "jargon"),
+            "Title": Variant("s", "Jargon"),
+            "Status": Variant("s", "Active"),
+            "IconName": Variant("s", ""),
+            "IconPixmap": Variant("a(iiay)", self._icons[self._state]),
+            "Menu": Variant("o", MENU_PATH),
+            "ItemIsMenu": Variant("b", True),
+        }
+
+    # Requests from the desktop.
+
+    def _handle(self, msg: Message) -> Message | None:
+        if msg.message_type is MessageType.SIGNAL:
+            if msg.member == "NameOwnerChanged" and msg.body[0] == WATCHER and msg.body[2]:
+                self._register()
+            return None
+        if msg.message_type is not MessageType.METHOD_CALL:
+            return None
+        if msg.interface == PROPERTIES and msg.path in (ITEM_PATH, MENU_PATH):
+            return self._handle_properties(msg)
+        if msg.interface == MENU:
+            return self._handle_menu(msg)
+        return None
+
+    def _handle_properties(self, msg: Message) -> Message | None:
+        properties = self._properties(msg.body[0])
+        if msg.member == "GetAll":
+            return Message.new_method_return(msg, "a{sv}", [properties])
+        if msg.member == "Get" and msg.body[1] in properties:
+            return Message.new_method_return(msg, "v", [properties[msg.body[1]]])
+        return None
+
+    def _handle_menu(self, msg: Message) -> Message | None:
+        entries = self._entries()
+        match msg.member:
+            case "GetLayout":
+                children = [Variant("(ia{sv}av)", [i, p, []]) for i, p in entries.items()]
+                root = [0, {"children-display": Variant("s", "submenu")}, children]
+                if msg.body[0] in entries:
+                    root = [msg.body[0], entries[msg.body[0]], []]
+                return Message.new_method_return(msg, "u(ia{sv}av)", [1, root])
+            case "GetGroupProperties":
+                wanted = msg.body[0] or entries
+                found = [[i, entries[i]] for i in wanted if i in entries]
+                return Message.new_method_return(msg, "a(ia{sv})", [found])
+            case "AboutToShow":
+                self._update_shortcut()
+                return Message.new_method_return(msg, "b", [False])
+            case "AboutToShowGroup":
+                self._update_shortcut()
+                return Message.new_method_return(msg, "aiai", [[], []])
+            case "Event":
+                self._on_event(msg.body[0], msg.body[1])
+                return Message.new_method_return(msg)
+            case "EventGroup":
+                for entry_id, event, *_ in msg.body[0]:
+                    self._on_event(entry_id, event)
+                return Message.new_method_return(msg, "ai", [[]])
+        return None
+
+    def _update_shortcut(self) -> None:
+        shortcut = self._read_shortcut()
+        if shortcut != self._shortcut:
+            self._shortcut = shortcut
+            self._refresh_menu()
+
+    def _on_event(self, entry_id: int, event: str) -> None:
+        if event != "clicked":
+            return
+        if entry_id == TOGGLE:
+            self._loop.run_in_executor(None, self._on_toggle)  # opening the mic takes a moment
+        elif entry_id == PHRASE_MODE:
+            self._phrase_mode = not self._phrase_mode
+            self._on_change_phrase_mode(self._phrase_mode)
+            self._refresh_menu()
+        elif entry_id == CHANGE_SHORTCUT:
+            open_keyboard_settings()
+        elif entry_id == QUIT:
+            self._quit.set()
+
+
+def open_keyboard_settings() -> None:
+    """GNOME owns the shortcut: Keyboard > View and Customise Shortcuts > Custom Shortcuts."""
+    env = dict(os.environ)
+    env.pop("LD_LIBRARY_PATH", None)  # the packaged app's libraries are not for other programs
+    if original := env.get("LD_LIBRARY_PATH_ORIG"):
+        env["LD_LIBRARY_PATH"] = original
+    try:
+        subprocess.Popen(["gnome-control-center", "keyboard"], env=env, start_new_session=True)
+    except OSError as e:
+        log.warning("Could not open keyboard settings: %s", e)

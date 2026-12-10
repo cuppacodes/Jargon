@@ -1,0 +1,53 @@
+import subprocess
+
+import pytest
+
+from jargon import autosetup, cli, notify_linux
+from jargon.config import Config
+
+
+@pytest.mark.parametrize(
+    ("binding", "expected"),
+    [
+        ("<Control><Alt>j", "Ctrl+Alt+J"),
+        ("<Primary><Shift>space", "Ctrl+Shift+Space"),
+        ("<Super>F5", "Super+F5"),
+    ],
+)
+def test_describe_gnome(binding, expected):
+    assert notify_linux.describe_gnome(binding) == expected
+
+
+@pytest.mark.parametrize(
+    ("already_running", "title"),
+    [(False, "Jargon is running"), (True, "Jargon is already running")],
+)
+def test_announce(monkeypatch, already_running, title):
+    shown = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **_: shown.append(cmd[-2:]))
+    notify_linux.announce("<Control><Alt>j", already_running)
+    assert shown == [[title, "Press Ctrl+Alt+J to dictate."]]
+
+
+def test_opening_the_app_twice_says_it_is_already_running(monkeypatch):
+    def port_in_use(config):
+        raise SystemExit(0)
+
+    shown = []
+    monkeypatch.setattr(cli.cfg, "IS_LINUX", True)
+    monkeypatch.setattr(cli, "_setup_logging", lambda: None)
+    monkeypatch.setattr(cli, "_Service", port_in_use)
+    monkeypatch.setattr(autosetup, "run", lambda port: None)
+    monkeypatch.setattr(autosetup, "gnome_shortcut", lambda: "")
+    monkeypatch.setattr(notify_linux, "announce", lambda key, already_running: shown.append(key))
+    with pytest.raises(SystemExit):
+        cli.run_app(Config(), None)
+    assert shown == [""]
+
+
+def test_missing_notify_send_is_harmless(monkeypatch):
+    def missing(*_args, **_kwargs):
+        raise FileNotFoundError("notify-send")
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    notify_linux.announce("<Control><Alt>j")

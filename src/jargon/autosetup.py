@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 GNOME_SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
 GNOME_PATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/jargon/"
+GNOME_KEY = f"{GNOME_SCHEMA}.custom-keybinding:{GNOME_PATH}"
 GNOME_BINDING = "<Control><Alt>j"
 
 
@@ -62,6 +63,20 @@ def with_binding(current: str, path: str) -> str | None:
     return None if path in paths else str([*paths, path])
 
 
+def _gsettings(*args: str) -> str:
+    return subprocess.run(
+        ["gsettings", *args], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def gnome_shortcut() -> str:
+    """The shortcut GNOME has for Jargon, e.g. '<Control><Alt>j'; empty if there is none."""
+    try:
+        return _gsettings("get", GNOME_KEY, "binding").strip("'")
+    except (OSError, subprocess.CalledProcessError):
+        return ""  # not GNOME
+
+
 def _setup_linux(port: int) -> None:
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     autostart = config_home / "autostart" / "jargon.desktop"
@@ -71,19 +86,13 @@ def _setup_linux(port: int) -> None:
     if shutil.which("gsettings") is None:
         return  # not GNOME: the user binds `jargon toggle` themselves
 
-    def gsettings(*args: str) -> str:
-        return subprocess.run(
-            ["gsettings", *args], capture_output=True, text=True, check=True
-        ).stdout.strip()
-
-    updated = with_binding(gsettings("get", GNOME_SCHEMA, "custom-keybindings"), GNOME_PATH)
+    updated = with_binding(_gsettings("get", GNOME_SCHEMA, "custom-keybindings"), GNOME_PATH)
     if updated:
-        gsettings("set", GNOME_SCHEMA, "custom-keybindings", updated)
-    key = f"{GNOME_SCHEMA}.custom-keybinding:{GNOME_PATH}"
-    gsettings("set", key, "name", "Jargon dictation")
-    gsettings("set", key, "command", toggle_command(port))
-    if gsettings("get", key, "binding") in ("''", ""):  # keep a shortcut the user changed
-        gsettings("set", key, "binding", GNOME_BINDING)
+        _gsettings("set", GNOME_SCHEMA, "custom-keybindings", updated)
+    _gsettings("set", GNOME_KEY, "name", "Jargon dictation")
+    _gsettings("set", GNOME_KEY, "command", toggle_command(port))
+    if _gsettings("get", GNOME_KEY, "binding") in ("''", ""):  # keep a shortcut the user changed
+        _gsettings("set", GNOME_KEY, "binding", GNOME_BINDING)
 
 
 # macOS

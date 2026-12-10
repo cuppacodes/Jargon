@@ -12,11 +12,12 @@ model_dir = os.path.abspath(os.environ["JARGON_MODEL_DIR"])  # e.g. build/macos/
 model_name = os.path.basename(model_dir)
 is_mac = sys.platform == "darwin"
 is_windows = sys.platform == "win32"
+is_linux = not (is_mac or is_windows)
 
 datas = [(model_dir, f"models/{model_name}")]
 binaries = []
 hiddenimports = []
-for package in ("onnx_asr", "onnxruntime"):
+for package in ("onnx_asr", "onnxruntime", *(["dbus_fast"] if is_linux else [])):
     d, b, h = collect_all(package)
     datas += d
     binaries += b
@@ -27,7 +28,7 @@ icon = None
 if is_mac:
     hiddenimports += ["pynput.keyboard._darwin", "pynput.mouse._darwin"]
 elif is_windows:
-    from jargon.tray_windows import microphone
+    from jargon.tray_icon import microphone
 
     hiddenimports += ["pynput.keyboard._win32", "pynput.mouse._win32", "pystray._win32"]
     icon = os.path.join(workpath, "jargon.ico")

@@ -50,7 +50,7 @@ download step, no terminal.
 |---|---|---|
 | **macOS** | `Jargon.dmg` | Drag Jargon to Applications and open it. It's unsigned, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. Jargon then explains the permissions it needs (see below). A 🎙 appears in the menu bar. |
 | **Windows** | `Jargon-Setup.exe` | Double-click it. It's unsigned, so Windows SmartScreen may warn you: click **More info → Run anyway**. It installs for your user only (no admin prompt), adds Jargon to the Start menu and to startup, and starts it. A microphone icon appears in the system tray (click **^** next to the clock if it's hidden). Uninstall from **Settings → Apps**. |
-| **Linux** | `Jargon-x86_64.AppImage` | Make it executable (right-click → Properties → *Executable as Program*) and double-click. It adds itself to login items and binds **Ctrl+Alt+J** in GNOME. |
+| **Linux** | `Jargon-x86_64.AppImage` | Make it executable (right-click → Properties → *Executable as Program*) and double-click. It adds itself to login items and binds **Ctrl+Alt+J** in GNOME. A pop-up says Jargon is running, and a microphone icon appears in the top bar (plain GNOME, e.g. on NixOS, needs the *AppIndicator* extension for the icon). |
 
 Jargon starts at login from then on. Press the hotkey (**Ctrl+Option+J** on macOS,
 **Ctrl+Alt+J** on Windows and Linux), speak, press again.
@@ -70,8 +70,9 @@ menu and open it again:
 The menu's **Permissions…** item checks them and opens the right pages. Unsigned apps
 may need these granted again after you rebuild or update Jargon.
 
-On Windows, the tray icon turns red while recording and amber while transcribing; its
-menu has the same **Type as I pause** option as on macOS. If no text appears, check
+On Windows and Linux, the icon turns red while recording and amber while transcribing; its
+menu works like the one on macOS (with the clipboard, **Type as I pause** is called
+**Transcribe as I pause**). On Windows, if no text appears, check
 **Settings → Privacy & security → Microphone → Let desktop apps access your microphone**.
 
 **Changing the shortcut:** on macOS, use **Change shortcut…** in the menu (e.g.
@@ -245,6 +246,9 @@ Picking up the work with a new agent? Start with
 | `autosetup.py` | Packaged app's first-launch setup (login item, GNOME shortcut) |
 | `menubar_macos.py` | macOS menu-bar icon |
 | `tray_windows.py` | Windows system-tray icon |
+| `tray_linux.py` | Linux top-bar icon |
+| `tray_icon.py` | Microphone drawing and wording the Windows and Linux icons share |
+| `notify_linux.py` | Linux "Jargon is running" pop-up |
 
 `daemon.py` depends only on small interfaces, so swapping the speech model
 or adding a tray icon for another desktop means adding a class, not rewriting the flow.

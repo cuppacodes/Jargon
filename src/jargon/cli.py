@@ -54,19 +54,22 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
         service.close()
 
 
-def run_app(config: cfg.Config, args: argparse.Namespace) -> None:
+def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     """The packaged app: sets itself up, then runs like the daemon plus a menu-bar/tray icon."""
     _setup_logging()
     from jargon import autosetup
 
     autosetup.run(config.port)
-    if cfg.IS_LINUX:
-        run_daemon(config, args)  # GNOME has no tray; the shortcut and beeps are the interface
-        return
-
     import threading
 
-    service = _Service(config)
+    try:
+        service = _Service(config)
+    except SystemExit:  # another copy is running
+        if cfg.IS_LINUX:
+            from jargon.notify_linux import announce
+
+            announce(autosetup.gnome_shortcut(), already_running=True)
+        raise
 
     def change_phrase_mode(on: bool) -> None:
         service.daemon.set_phrase_mode(on, live_output=on and config.output == "type")
@@ -86,6 +89,18 @@ def run_app(config: cfg.Config, args: argparse.Namespace) -> None:
             phrase_mode=config.phrase_mode,
             on_change_phrase_mode=change_phrase_mode,
         )
+    elif cfg.IS_LINUX:
+        from jargon.notify_linux import announce, describe_gnome
+        from jargon.tray_linux import Tray
+
+        ui = Tray(
+            lambda: describe_gnome(autosetup.gnome_shortcut()),
+            on_toggle=service.daemon.toggle,
+            phrase_mode=config.phrase_mode,
+            on_change_phrase_mode=change_phrase_mode,
+            types=config.output == "type",
+        )
+        announce(autosetup.gnome_shortcut())
     else:
         from jargon.tray_windows import Tray
 
