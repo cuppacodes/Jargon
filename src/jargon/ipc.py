@@ -7,6 +7,8 @@ import socket
 import socketserver
 from collections.abc import Callable
 
+from jargon.config import IS_WINDOWS
+
 HOST = "127.0.0.1"
 
 Handler = Callable[[str], str]
@@ -14,6 +16,9 @@ Handler = Callable[[str], str]
 
 class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
+    # Let a restarted daemon reuse the port while old connections expire. A port with a live
+    # daemon still refuses a second one, except on Windows, where this option would allow it.
+    allow_reuse_address = not IS_WINDOWS
 
     def __init__(self, port: int, handle: Handler) -> None:
         self.handle_command = handle
