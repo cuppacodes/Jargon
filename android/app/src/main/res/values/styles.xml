@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Jargon" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+    </style>
+    <bool name="light">true</bool>
+    <color name="icon_background">#1F2937</color>
+</resources>

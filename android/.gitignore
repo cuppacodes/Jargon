@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# Fetched by packaging/build-android.sh
+app/libs/
+app/src/main/assets/
+app/src/androidTest/assets/

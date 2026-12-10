@@ -1,0 +1,13 @@
+<resources>
+    <string name="start">Start dictation</string>
+    <string name="stop">Stop</string>
+    <string name="copy">Copy</string>
+    <string name="ready">Ready. Tap the button and speak.</string>
+    <string name="recording">Recording… tap to stop.</string>
+    <string name="transcribing">Transcribing…</string>
+    <string name="done">Done</string>
+    <string name="nothing_heard">Nothing heard. Check your microphone.</string>
+    <string name="needs_microphone">Jargon needs the microphone. Allow it in Settings → Apps → Jargon → Permissions.</string>
+    <string name="failed">Something went wrong: %s</string>
+    <string name="stats">%1$.1f s of speech took %2$.1f s. Memory: %3$d MB, peak %4$d MB.</string>
+</resources>
