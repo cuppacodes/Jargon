@@ -55,6 +55,7 @@ class Config:
     start_at_login: bool = True  # the packaged app only
     hotkey: str = "<ctrl>+<alt>+j"  # Windows/macOS; on Linux bind `jargon toggle` in GNOME.
     history: bool = False  # keep the last 10 dictations in memory, for the Recent menu
+    only_my_voice: bool = False  # silence voices that aren't yours; needs voice.py set up
     history_hotkey: str = "<ctrl>+<alt>+h"  # delivers the latest dictation again
     note_hotkey: str = "<ctrl>+<alt>+n"  # dictates to a new note
     notes_folder: str = ""  # empty: Documents/Jargon Notes

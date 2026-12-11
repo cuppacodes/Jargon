@@ -503,3 +503,46 @@ def test_every_part_has_what_is_asked_of_it(contract, module, name):
     have = methods(module, name)
     for method, parameters in wanted.items():
         assert have.get(method) == parameters, method
+
+
+def test_every_voice_is_heard_until_the_filter_is_set_up(service):
+    import numpy as np
+
+    from jargon.daemon import Job
+
+    audio = np.ones(10, dtype=np.float32)
+    assert service.plan_for(Job()).hear(audio) is audio
+    service.only_my_voice = True  # on, but nothing downloaded or learned
+    assert service.plan_for(Job()).hear(audio) is audio
+
+
+def test_with_the_filter_on_others_are_silenced_and_it_keeps_learning(service, monkeypatch):
+    import numpy as np
+
+    from jargon import downloads, voice
+    from jargon.daemon import Job
+
+    downloads.VOICE.folder().mkdir(parents=True)
+    (downloads.VOICE.folder() / downloads.VOICE.files[0]).write_bytes(b"")
+    voice.save(voice.Voiceprint(np.eye(512)[0], np.zeros(512)))
+    service.only_my_voice = True
+
+    def only_mine(audio, voiceprint):
+        voiceprint.count += 1
+        return audio * 0
+
+    monkeypatch.setattr(service.voice, "only_mine", only_mine)
+    hear = service.plan_for(Job(note=True)).hear
+    assert not hear(np.ones(10, dtype=np.float32)).any()
+    assert voice.load().count == 1  # what it learned is kept
+
+    monkeypatch.setattr(service.voice, "only_mine", lambda audio, voiceprint: 1 / 0)
+    audio = np.ones(10, dtype=np.float32)
+    assert service.plan_for(Job()).hear(audio) is audio  # a failing filter hears everything
+
+
+def test_learning_from_silence_is_refused(service):
+    import numpy as np
+
+    with pytest.raises(ValueError):
+        service.learn_voice(np.zeros(16000 * 5, dtype=np.float32))

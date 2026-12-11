@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw
 
@@ -10,6 +11,9 @@ from jargon.config import IS_MACOS
 from jargon.daemon import State
 from jargon.hotkey import example
 from jargon.output import Delivered
+
+if TYPE_CHECKING:
+    from jargon.downloads import Download
 
 # The menu-bar/tray microphone. macOS draws the idle one in black and tints it to suit the
 # menu bar; Windows and Linux use light grey, for their dark panels.
@@ -51,16 +55,64 @@ TRANSLATOR_TEXT = (
     "Its licence is free for people and organisations with under US$1M yearly revenue. Larger "
     "companies need Software Mansion's own licence to use it for work."
 )
+VOICE_TEXT = (
+    "Jargon can hear only your voice, and leave out anyone else speaking nearby. It tells "
+    "voices apart on this computer with WeSpeaker CAM++ (Apache 2.0 licence; trained on "
+    "VoxCeleb, CC BY 4.0), a 29 MB download. Nothing is sent anywhere.\n\nAfter it's "
+    "downloaded, choose Learn my voice… and read a short passage aloud."
+)
 ABOUT = {  # said before downloading each optional model (downloads.OPTIONAL)
     "small": REWRITER_TEXT.format(size="0.8B", download="0.55 GB"),
     "large": REWRITER_TEXT.format(size="2B", download="1.5 GB"),
     "translator": TRANSLATOR_TEXT,
+    "voice": VOICE_TEXT,
 }
-REMOVE_TEXT = (
-    "This frees {size}. You can download it again from this menu. If both rewriters are "
-    "downloaded, styles use the better one."
+
+
+def remove_text(model: Download) -> str:
+    text = f"This frees {model.size}. You can download it again from this menu."
+    if model.needed_by == "rewriter":
+        text += " If both rewriters are downloaded, styles use the better one."
+    if model.needed_by == "voice":
+        text += " Jargon hears every voice until it's downloaded again; it keeps your voiceprint."
+    return text
+
+
+def downloaded_text(model: Download) -> str:
+    if model.needed_by == "voice":
+        return "Now choose Learn my voice… in the Voice filter menu, and read a passage aloud."
+    return "Styles that need it use it from your next dictation."
+
+
+VOICE_FILTER = "Voice filter"
+LEARN_VOICE, LEARN_AGAIN, FORGET_VOICE = (
+    "Learn my voice…",
+    "Learn my voice again…",
+    "Forget my voice",
 )
-DOWNLOADED_TEXT = "Styles that need it use it from your next dictation."
+LEARN_TITLE, LEARN_DONE = "Read this aloud", "Done"
+# About 30 seconds read aloud, with most of English's sounds. Written for Jargon.
+PASSAGE = (
+    "Jargon is learning how my voice sounds, so it can leave out anyone else who is talking "
+    "nearby. I am reading this at my usual pace, the way I speak when I dictate. Quick brown "
+    "foxes, shy owls and huge yellow bees share the garden behind the old church. On Thursday "
+    "morning, Joe measured six pieces of plywood, then rang his sister about the judge's "
+    "verdict. Would you rather visit a cool beach in June, or a cosy cabin in the frozen north?"
+)
+LEARN_TEXT = (
+    "Jargon is listening now. Read this aloud at your usual pace, then click Done.\n\n" + PASSAGE
+)
+LEARNED = (
+    "Jargon knows your voice",
+    "From now on it hears only you. It keeps learning as you "
+    "dictate. To turn it off, use the Voice filter menu.",
+)
+TOO_LITTLE = (
+    "Jargon didn't hear enough",
+    "Read the whole passage aloud, close to the microphone, then click Done. Nothing was changed.",
+)
+FORGET_TITLE = "Forget your voice?"
+FORGET_TEXT = "Jargon deletes your voiceprint and hears every voice again."
 
 
 def model_item(name: str, size: str, status: str | int) -> tuple[str, bool]:

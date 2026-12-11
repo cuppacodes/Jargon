@@ -36,7 +36,7 @@ def prepare(
     frame = int(sample_rate * FRAME_SECONDS)
     if len(audio) // frame == 0:
         return None
-    heard = _loud_frames(audio, frame).sum() * FRAME_SECONDS >= MIN_VOICED_SECONDS
+    heard = loud_frames(audio, frame).sum() * FRAME_SECONDS >= MIN_VOICED_SECONDS
     long_enough = len(audio) >= MIN_UNSURE_SECONDS * sample_rate
     any_sound = np.abs(audio).max() > QUIETEST_SPEECH  # not a muted mic
     if not heard and not (last and long_enough and any_sound):
@@ -75,7 +75,7 @@ def find_phrase_end(
     n_frames = len(audio) // frame
     if n_frames == 0:
         return None
-    voiced = np.flatnonzero(_loud_frames(audio, frame))
+    voiced = np.flatnonzero(loud_frames(audio, frame))
     if voiced.size * FRAME_SECONDS < MIN_VOICED_SECONDS:
         return None
     quiet_after = n_frames - 1 - voiced[-1]
@@ -84,7 +84,7 @@ def find_phrase_end(
     return min((voiced[-1] + 1) * frame + int(sample_rate * PADDING_SECONDS), len(audio))
 
 
-def _loud_frames(audio: np.ndarray, frame: int) -> np.ndarray:
+def loud_frames(audio: np.ndarray, frame: int) -> np.ndarray:
     """Which frames hold speech, judged against this recording's own background noise."""
     rms = _frame_rms(audio, frame)
     background = np.percentile(rms, 10)

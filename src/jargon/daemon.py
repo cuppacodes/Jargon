@@ -59,11 +59,13 @@ class Plan:
 
     deliver: puts the text where it goes, and says where.
     by_phrase: deliver each phrase when the speaker pauses, not the whole text at the end.
+    hear: what of each piece of audio the model hears (voice.py silences others' voices).
     """
 
     deliver: Output
     steps: Steps = Steps()
     by_phrase: bool = False
+    hear: Callable[[np.ndarray], np.ndarray] = lambda audio: audio
 
 
 class State(enum.Enum):
@@ -204,7 +206,7 @@ class Daemon:
 
     def _transcribe_all(self, segments: queue.Queue[np.ndarray | None], plan: Plan) -> None:
         """Transcribe queued audio in order until the end-of-dictation marker."""
-        output, by_phrase, steps = plan.deliver, plan.by_phrase, plan.steps
+        output, by_phrase, steps, hear = plan.deliver, plan.by_phrase, plan.steps, plan.hear
         texts: list[str] = []
         failed = False
         held = np.zeros(0, dtype=np.float32)  # audio too faint to be sure of, so far
@@ -217,7 +219,7 @@ class Daemon:
                 audio = held if last else np.concatenate([held, segment])
                 speech = prepare(audio, last)
                 held = audio if speech is None else np.zeros(0, dtype=np.float32)
-                text = self._transcriber.transcribe(speech) if speech is not None else ""
+                text = self._transcriber.transcribe(hear(speech)) if speech is not None else ""
                 text = steps.each_piece(text) if text else text
                 if text:
                     texts.append(text)

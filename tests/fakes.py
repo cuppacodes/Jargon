@@ -13,7 +13,8 @@ class FakeService:
 
     def __init__(self):
         self.calls = []
-        self.status = {model.key: "absent" for model in downloads.OPTIONAL}
+        self.status = {key: "absent" for key in downloads.ALL}
+        self.heard = []  # what record_voice "recorded", for learn_voice
         self.daemon = SimpleNamespace(toggle=lambda: self.calls.append("toggle"))
 
     def copy(self, text):
@@ -34,6 +35,18 @@ class FakeService:
 
     def download(self, key):
         self.calls.append(("download", key))
+
+    def record_voice(self):
+        self.calls.append("record")
+        return lambda: "the passage"
+
+    def learn_voice(self, audio):
+        self.calls.append(("learn", audio))
+        if audio != "the passage":
+            raise ValueError("too little speech")
+
+    def forget_voice(self):
+        self.calls.append("forget")
 
 
 class FakeScreen:

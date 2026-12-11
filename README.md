@@ -120,7 +120,22 @@ downloaded, styles use the better one; to switch to the faster one, remove the b
 The translator turns English into German, Greek, Spanish, French, Italian, Dutch, Polish,
 Portuguese or Romanian. The rewriters can be told to translate, but they make mistakes that
 change the meaning. On the command line: `jargon download --rewriter small` (or `large`) and
-`jargon download --translator`.
+`jargon download --translator` (and `jargon download --voice` for the voice filter).
+
+**Only your voice (optional):** Jargon can leave out anyone else speaking nearby. In the
+menu's **Voice filter**, choose **Download voice filter** (29 MB), then **Learn my voice…** and
+read the passage it shows, about 30 seconds, at your usual pace. From then on **Hear only my
+voice** is on: before transcribing, Jargon silences each half second that doesn't sound like
+you. It keeps learning from the parts of each dictation that clearly were you, so it adapts
+to your other microphones and rooms; the passage always counts for at least half, so it can't
+drift to someone else. Your voiceprint is 512 numbers in `voiceprint.json` in Jargon's data
+folder, never audio; **Forget my voice** deletes it.
+
+Measured on LibriSpeech's 40 test speakers (each set up from 30 s of reading), on dictations of
+you, then someone else, then you again: their words in the text fell from 99% to 0.1%, and
+your words wrong from 57% to 3.8%. Speaking alone, 2.2% with or without the filter. It can't
+separate two people talking at once, a word right where the other voice starts or stops may be
+lost, and a short reply from someone else (under a second) gets through.
 
 **Your own words:** choose **Edit vocabulary…** in the menu. It opens `vocabulary.txt` (in
 the same folder as the config file) with examples. Put one word or name per line, and Jargon
@@ -243,6 +258,7 @@ history = false             # keep the last 10 dictations in memory, under Recen
 history_hotkey = "<ctrl>+<alt>+h"  # the latest dictation again; Linux: `jargon again`
 note_hotkey = "<ctrl>+<alt>+n"     # dictate to a new note; Linux: `jargon note`
 notes_folder = ""                  # empty: Documents/Jargon Notes
+only_my_voice = false              # silence other voices; set up from the menu first
 ```
 
 After changing settings, restart the daemon
@@ -314,6 +330,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `styles.py` | Styles: rules for the text, each with its own hotkey |
 | `rewriter.py` | The optional rewriter (Qwen3.5 on onnxruntime) |
 | `translator.py` | The optional translator (versorMT-EU10 in NumPy) |
+| `voice.py` | The optional voice filter: voiceprint, learning, silencing other voices |
 | `downloads.py` | Every model Jargon can download: where from, which files, where to |
 | `idle.py` | Loading a model on first use and unloading it when idle |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
@@ -343,4 +360,9 @@ by Software Mansion S.A. ([ai.swmansion.com](https://ai.swmansion.com)). Its wei
 the [Software Mansion AI License](https://ai.swmansion.com/license/v1.0), a copy of which is
 downloaded with them: free for people and organisations with under US$1M yearly revenue;
 larger companies need Software Mansion's licence to use it for work. Jargon's NumPy version of
-the network follows their Apache 2.0 reference code. Jargon never bundles these models.
+the network follows their Apache 2.0 reference code.
+
+Optional voice filter: [WeSpeaker](https://github.com/wenet-e2e/wespeaker)'s
+[CAM++ model](https://huggingface.co/Wespeaker/wespeaker-voxceleb-campplus), licensed Apache
+2.0, trained on [VoxCeleb](https://www.robots.ox.ac.uk/~vgg/data/voxceleb/) (CC BY 4.0).
+Jargon never bundles these models.

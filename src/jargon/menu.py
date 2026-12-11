@@ -8,11 +8,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from jargon import downloads, ui
+from jargon import downloads, ui, voice
 from jargon.daemon import State
 from jargon.hotkey import describe, friendly, parse
 from jargon.output import Delivered
-from jargon.settings import AUTO_TYPE, KEYS, LABELS, Settings
+from jargon.settings import AUTO_TYPE, KEYS, LABELS, ONLY_MY_VOICE, Settings
 
 if TYPE_CHECKING:
     from jargon.service import Service
@@ -151,6 +151,7 @@ class Menu:
                 )
                 for key in KEYS
             ),
+            Item(ui.VOICE_FILTER, children=self._voice_filter()),
             LINE,
             Item(ui.CUSTOM_INSTRUCTIONS, service.edit_styles),
             Item(ui.EDIT_STYLES, service.edit_styles),
@@ -168,6 +169,20 @@ class Menu:
         )
         return View(self._state, status, shortcut, settings.config.types, items)
 
+    def _voice_filter(self) -> tuple[Item, ...]:
+        installed, known = downloads.VOICE.installed(), voice.load() is not None
+        return (
+            Item(
+                LABELS[ONLY_MY_VOICE],
+                lambda: self.flip(ONLY_MY_VOICE),
+                enabled=installed and known,
+                checked=self._settings.is_on(ONLY_MY_VOICE),
+            ),
+            Item(ui.LEARN_AGAIN if known else ui.LEARN_VOICE, self.learn_voice, enabled=installed),
+            Item(ui.FORGET_VOICE, self.forget_voice, enabled=known),
+            self._download(downloads.VOICE.key),
+        )
+
     def _download(self, key: str) -> Item:
         label, enabled = self._service.model_item(key)
         return Item(label, lambda: self._service.download(key), enabled=enabled)
@@ -179,6 +194,34 @@ class Menu:
         self.screen.redraw()
         if key == AUTO_TYPE and self._settings.is_on(key):
             self.screen.explain_typing(always=False)
+
+    def learn_voice(self) -> None:
+        """Record while the passage is shown, until Done; then make the voiceprint from it."""
+        if self._state is not State.IDLE:
+            return
+        stop = self._service.record_voice()
+        try:
+            done = self.screen.confirm(ui.LEARN_TITLE, ui.LEARN_TEXT, ui.LEARN_DONE)
+        finally:
+            audio = stop()
+        if not done:
+            return
+        try:
+            self._service.learn_voice(audio)
+        except ValueError:
+            self.screen.tell(*ui.TOO_LITTLE)
+            return
+        if not self._settings.is_on(ONLY_MY_VOICE):
+            self._settings.flip(ONLY_MY_VOICE)
+        self.screen.redraw()
+        self.screen.inform(*ui.LEARNED)
+
+    def forget_voice(self) -> None:
+        if self.screen.confirm(ui.FORGET_TITLE, ui.FORGET_TEXT, ui.FORGET_VOICE):
+            self._service.forget_voice()
+            if self._settings.is_on(ONLY_MY_VOICE):
+                self._settings.flip(ONLY_MY_VOICE)
+            self.screen.redraw()
 
     def change_shortcut(self) -> None:
         current = friendly(self._hotkey or DEFAULT_HOTKEY)

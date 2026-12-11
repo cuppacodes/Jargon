@@ -33,6 +33,9 @@ def main(argv: list[str] | None = None) -> None:
     fetch_parser.add_argument(
         "--translator", action="store_true", help="instead, the optional translator"
     )
+    fetch_parser.add_argument(
+        "--voice", action="store_true", help="instead, the optional voice filter"
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -156,7 +159,9 @@ def transcribe_file(config: cfg.Config, args: argparse.Namespace) -> None:
 def fetch(_config: cfg.Config, args: argparse.Namespace) -> None:
     from jargon import downloads, ui
 
-    key = args.rewriter or ("translator" if args.translator else "speech")
+    key = args.rewriter or (
+        "translator" if args.translator else "voice" if args.voice else "speech"
+    )
     if key in ui.ABOUT:
         print(ui.ABOUT[key])
     model = downloads.ALL[key]

@@ -56,6 +56,13 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   doesn't suit the instruction. The system prompt forbids it, and `rewriter.clean` treats a
   reply that still starts like that as a failure, so the text arrives as the rules left it,
   with the error sound. It also strips "Here is the rewritten text:" openings.
+- **The voice filter is optional, and learns.** WeSpeaker CAM++ (29 MB, `voice.py`) judges
+  1.5 s windows every 0.5 s against a voiceprint and silences what's below 0.35 (cosine), after
+  `prepare()` and before Parakeet (`Plan.hear`). Set up by reading `ui.PASSAGE` (written for
+  Jargon); learns only from windows at 0.6 or above, and the reading always weighs at least
+  half. Measured on LibriSpeech test-clean (cut-off, margins and learning): see the README. A
+  margin around kept speech made it worse. Its Kaldi filterbank is NumPy, checked against
+  kaldi-native-fbank. Two voices at once can't be separated.
 - **Unsigned builds, no paid developer accounts.** Each app is built on its own OS.
 - **No CI.** No GitHub Actions; everything runs locally.
 - **Keep code simple and clean.**

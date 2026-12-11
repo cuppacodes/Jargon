@@ -14,6 +14,8 @@ from jargon import ipc
 from jargon.output import Delivered, Output
 
 if TYPE_CHECKING:
+    import numpy as np
+
     from jargon.daemon import Job, Plan, State
 
 log = logging.getLogger("jargon")
@@ -69,6 +71,7 @@ class Service:
         from jargon.rewriter import Rewriter
         from jargon.transcriber import Transcriber
         from jargon.translator import Translator
+        from jargon.voice import Voice
 
         self.menu: Menu = NoMenu()  # the app sets its own, once, before it starts serving
         self._downloading: dict[str, int] = {}  # downloads.ALL key -> percent
@@ -82,6 +85,9 @@ class Service:
         idle = config.idle_unload_minutes * 60  # each model unloads this long after its last use
         self.rewriter = Rewriter(config.threads, idle)
         self.translator = Translator(idle)
+        self.voice = Voice(config.threads, idle)
+        self.only_my_voice = config.only_my_voice
+        self._input_device = config.input_device
         self._told: set[str] = set()  # what is missing, already said once
         self._missing_now = ""  # what is missing, to say in place of the next result
         self.feedback = Feedback(config.sounds)
@@ -109,6 +115,7 @@ class Service:
         from jargon.daemon import Plan
 
         self.normal = Plan(self._output(config), by_phrase=config.types_phrases)
+        self.only_my_voice = config.only_my_voice
         if config.history != self.history.on:
             self.history.turn(config.history)
             self.menu.show_history(self.history.entries())
@@ -187,10 +194,56 @@ class Service:
         except Exception:
             log.exception("Could not read the vocabulary or styles; using plain text")
             steps = pipeline.Steps()
+        hear = self._hear()
         if job.note:
-            return Plan(self._save_note, steps)
+            return Plan(self._save_note, steps, hear=hear)
         by_phrase = self.normal.by_phrase and steps.at_end is None
-        return replace(self.normal, steps=steps, by_phrase=by_phrase)
+        return replace(self.normal, steps=steps, by_phrase=by_phrase, hear=hear)
+
+    def _hear(self) -> Callable[[np.ndarray], np.ndarray]:
+        """What the speech model hears: with "Hear only my voice", others' voices silenced,
+        learning from yours as it goes. The voiceprint is read when the recording starts."""
+        from jargon import downloads, voice
+
+        voiceprint = voice.load() if self.only_my_voice and downloads.VOICE.installed() else None
+        if voiceprint is None:
+            return lambda audio: audio
+
+        def hear(audio: np.ndarray) -> np.ndarray:
+            try:
+                mine = self.voice.only_mine(audio, voiceprint)
+                voice.save(voiceprint)
+                return mine
+            except Exception:
+                log.exception("The voice filter failed; transcribing everything heard")
+                return audio
+
+        return hear
+
+    def record_voice(self) -> Callable[[], np.ndarray]:
+        """Start recording the passage read to learn your voice; call the result to stop."""
+        from jargon.audio import Recorder
+
+        recorder = Recorder(self._input_device)
+        recorder.start()
+        return recorder.stop
+
+    def learn_voice(self, audio: np.ndarray) -> None:
+        """Make a new voiceprint from the passage. Raises ValueError if too little was heard."""
+        from jargon import voice
+        from jargon.trim import prepare
+
+        speech = prepare(audio, last=True)
+        if speech is None:
+            raise ValueError("too little speech")
+        voice.save(self.voice.set_up(speech))
+        log.info("Learned a new voiceprint")
+
+    def forget_voice(self) -> None:
+        from jargon import voice
+
+        voice.forget()
+        log.info("Forgot the voiceprint")
 
     def _missing(self, what: str) -> None:
         """A style needs a model that isn't downloaded: say so once, after the dictation."""
@@ -228,10 +281,10 @@ class Service:
         if key in self._downloading:
             return
         if model.installed():
-            if self.menu.confirm(
-                f"Remove the {model.name}?", ui.REMOVE_TEXT.format(size=model.size), ui.REMOVE
-            ):
-                {"rewriter": self.rewriter, "translator": self.translator}[model.needed_by].unload()
+            if self.menu.confirm(f"Remove the {model.name}?", ui.remove_text(model), ui.REMOVE):
+                models = {"rewriter": self.rewriter, "translator": self.translator}
+                models["voice"] = self.voice
+                models[model.needed_by].unload()
                 model.remove()
                 self.menu.refresh()
             return
@@ -261,7 +314,7 @@ class Service:
             self.menu.refresh()
             if ok:
                 self._told.discard(model.needed_by)
-                self.menu.inform(f"The {model.name} is downloaded", ui.DOWNLOADED_TEXT)
+                self.menu.inform(f"The {model.name} is downloaded", ui.downloaded_text(model))
             else:
                 self.menu.inform(
                     f"Could not download the {model.name}",

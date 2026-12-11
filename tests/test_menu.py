@@ -22,6 +22,7 @@ def test_the_menu_in_order():
         "Type as I pause (may be less accurate)",
         "Keep recent dictations",
         "Start at login",
+        "Voice filter",
         "Custom instructions…",
         "Edit styles…",
         "Edit vocabulary…",
@@ -177,3 +178,79 @@ def test_what_the_service_asks_goes_to_the_screen():
     assert menu.confirm("Remove?", "", "Remove")
     menu.call_on_main(ran.append, 1)
     assert menu.screen.informed == ["Done"] and ran == [1]
+
+
+def voice_filter(menu):
+    return find(menu, ui.VOICE_FILTER).children
+
+
+def test_the_voice_filter_waits_for_its_download(monkeypatch):
+
+    menu = make_menu()
+    assert labels(voice_filter(menu)) == [
+        "Hear only my voice",
+        "Learn my voice…",
+        "Forget my voice",
+        "Download voice filter (29 MB)…",
+    ]
+    assert [item.enabled for item in voice_filter(menu)] == [False, False, False, True]
+    _install_voice()
+    assert [item.enabled for item in voice_filter(menu)] == [False, True, False, True]
+
+
+def test_learning_the_voice_turns_the_filter_on(monkeypatch):
+    from jargon import voice
+
+    _install_voice()
+    menu = make_menu()
+    learned = []
+    monkeypatch.setattr(
+        menu.service, "learn_voice", lambda audio: learned.append(audio) or voice.save(_print())
+    )
+    voice_filter(menu)[1].run()
+    assert learned == ["the passage"] and menu.saved == {"only_my_voice": True}
+    hear, learn_again, forget, _ = voice_filter(menu)
+    assert hear.checked and hear.enabled and forget.enabled
+    assert learn_again.label == "Learn my voice again…"
+    assert menu.screen.informed == [ui.LEARNED[0]]
+
+    forget.run()
+    assert "forget" in menu.service.calls and menu.saved == {"only_my_voice": False}
+
+
+def test_too_little_reading_changes_nothing(monkeypatch):
+
+    _install_voice()
+    menu = make_menu()
+    monkeypatch.setattr(menu.service, "record_voice", lambda: lambda: "a cough")
+    voice_filter(menu)[1].run()
+    assert menu.screen.told == [ui.TOO_LITTLE[1]] and menu.saved == {}
+
+
+def test_cancelling_the_reading_still_stops_recording(monkeypatch):
+
+    _install_voice()
+    menu = make_menu()
+    stopped = []
+    monkeypatch.setattr(menu.service, "record_voice", lambda: lambda: stopped.append(1))
+    monkeypatch.setattr(menu.screen, "confirm", lambda title, text, yes: False)
+    voice_filter(menu)[1].run()
+    assert stopped == [1] and not any(
+        c[0] == "learn" for c in menu.service.calls if isinstance(c, tuple)
+    )
+
+
+def _install_voice():
+    """A stand-in model file, in the test's own models folder."""
+    from jargon import downloads
+
+    downloads.VOICE.folder().mkdir(parents=True)
+    (downloads.VOICE.folder() / downloads.VOICE.files[0]).write_bytes(b"")
+
+
+def _print():
+    import numpy as np
+
+    from jargon.voice import Voiceprint
+
+    return Voiceprint(np.ones(512) / np.sqrt(512), np.zeros(512))

@@ -430,3 +430,13 @@ def test_a_failed_rewrite_delivers_the_text_and_plays_the_error_sound():
     h.daemon.toggle()
     h.run_background()
     assert h.typed == ["hello world"] and h.feedback.events[-1] == "error"
+
+
+def test_the_model_hears_what_the_plan_lets_through(h):
+    heard = []
+    h.plan = replace(h.plan, hear=lambda audio: heard.append(len(audio)) or audio * 0)
+    h.transcriber.transcribe = lambda audio: "" if not audio.any() else "someone else"
+    h.daemon.toggle()
+    h.daemon.toggle()
+    h.run_background()
+    assert heard and h.typed == []

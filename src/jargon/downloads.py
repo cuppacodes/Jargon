@@ -99,5 +99,16 @@ TRANSLATOR = Download(
     93_500_000,
     "translator",
 )
-ALL = {d.key: d for d in (SPEECH, SMALL, LARGE, TRANSLATOR)}
+VOICE = Download(
+    "voice",
+    "voice filter",
+    "Wespeaker/wespeaker-voxceleb-campplus",
+    "acf623ad8ca746e50baa432255cf8fc57c669c45",
+    ("voxceleb_CAM++.onnx",),
+    "voice-campplus",
+    "29 MB",
+    29_292_449,
+    "voice",
+)
+ALL = {d.key: d for d in (SPEECH, SMALL, LARGE, TRANSLATOR, VOICE)}
 OPTIONAL = (SMALL, LARGE, TRANSLATOR)  # never bundled; downloaded from the menu, in this order

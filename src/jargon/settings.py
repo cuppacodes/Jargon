@@ -16,7 +16,9 @@ AUTO_TYPE, PHRASE_MODE, HISTORY, START_AT_LOGIN = KEYS = (
     "history",
     "start_at_login",
 )
+ONLY_MY_VOICE = "only_my_voice"  # in the Voice filter submenu, not with the others
 LABELS = {
+    ONLY_MY_VOICE: "Hear only my voice",
     AUTO_TYPE: "Type for me",
     PHRASE_MODE: "Type as I pause (may be less accurate)",
     HISTORY: "Keep recent dictations",
@@ -38,6 +40,7 @@ class Settings:
             PHRASE_MODE: config.types_phrases,
             HISTORY: config.history,
             START_AT_LOGIN: config.start_at_login,
+            ONLY_MY_VOICE: config.only_my_voice,
         }[key]
 
     def is_available(self, key: str) -> bool:
