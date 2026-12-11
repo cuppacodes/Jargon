@@ -1,12 +1,17 @@
 """Every model Jargon can download, described once: where it comes from, the files it needs
 and where they go. Only `jargon download` and the menu's download items fetch anything.
 
+Most come from Hugging Face. The read-aloud model, exported for Jargon, is attached to one of
+Jargon's own GitHub releases; each file's SHA-256 is checked, so a changed file is refused.
+
 (nix/models.nix pins the speech model too, for NixOS; keep its revision the same.)
 """
 
 from __future__ import annotations
 
+import hashlib
 import shutil
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,13 +22,14 @@ from jargon import config as cfg
 class Download:
     key: str  # as in `jargon download` and the menu: "speech", "small", "large", "translator"
     name: str  # what the menu calls it, e.g. "rewriter: faster"
-    repo: str  # on Hugging Face
-    revision: str
+    repo: str  # on Hugging Face, or GitHub for a release
+    revision: str  # or the release's tag
     files: tuple[str, ...]  # all there means it is installed
     folder_name: str  # in the models folder
     size: str = ""  # e.g. "0.55 GB"
     bytes: int = 0  # about how much it downloads, for the progress
-    needed_by: str = ""  # what styles need it for, "rewriter" or "translator"
+    needed_by: str = ""  # what needs it: "rewriter", "translator", "voice" or "reader"
+    sha256: tuple[str, ...] = ()  # one per file: from a GitHub release, checked
 
     def folder(self) -> Path:
         return cfg.models_dir() / self.folder_name
@@ -35,6 +41,11 @@ class Download:
         from huggingface_hub import snapshot_download
 
         self.folder().mkdir(parents=True, exist_ok=True)
+        if self.sha256:
+            release = f"https://github.com/{self.repo}/releases/download/{self.revision}"
+            for name, digest in zip(self.files, self.sha256, strict=True):
+                fetch_checked(f"{release}/{name}", self.folder() / name, digest)
+            return
         snapshot_download(
             self.repo,
             revision=self.revision,
@@ -50,6 +61,30 @@ class Download:
 
     def remove(self) -> None:
         shutil.rmtree(self.folder(), ignore_errors=True)
+
+
+def fetch_checked(url: str, path: Path, sha256: str) -> None:
+    """Download `url` to `path` if its SHA-256 is `sha256`; else leave nothing and raise."""
+    if path.exists() and _sha256(path) == sha256:
+        return
+    part = path.with_name(path.name + ".part")
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(url, timeout=60) as response, part.open("wb") as f:
+        while chunk := response.read(1 << 20):
+            digest.update(chunk)
+            f.write(chunk)
+    if digest.hexdigest() != sha256:
+        part.unlink()
+        raise OSError(f"{path.name} is not the file Jargon expects")
+    part.replace(path)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 SPEECH = Download(
@@ -110,5 +145,23 @@ VOICE = Download(
     29_292_449,
     "voice",
 )
-ALL = {d.key: d for d in (SPEECH, SMALL, LARGE, TRANSLATOR, VOICE)}
+READER = Download(  # Kyutai's Pocket TTS, exported by packaging/export-speaker.py
+    "reader",
+    "read-aloud model",
+    "cuppacodes/Jargon",
+    "read-aloud-2026-10",
+    ("tokenizer.json", "text.npy", "state.json", "step-int8.onnx", "decoder-int8.onnx"),
+    "read-aloud-2026-10",
+    "120 MB",
+    119_086_126,
+    "reader",
+    (
+        "c458d19406399648ac02229c158a32e9e85015da0141993940c8cc41e70233dc",
+        "7e65dbe412e8a1687f01a5a022e8f4ef269be561f5350ae45613b94d5ad50396",
+        "dff9459c7418b5ef87d7163d8f0fc719ef689b7fbaf694a079dfd17e0996ccab",
+        "67c9230fa0912e8bc998aacd359d7e0d40086ac19f5506ec045fd2fdbf10131d",
+        "6ce0f0cb60c8a070a345a3f8d5f905156fba8262fa761ded511855afd7b12cd5",
+    ),
+)
+ALL = {d.key: d for d in (SPEECH, SMALL, LARGE, TRANSLATOR, VOICE, READER)}
 OPTIONAL = (SMALL, LARGE, TRANSLATOR)  # never bundled; downloaded from the menu, in this order

@@ -1,4 +1,4 @@
-"""Command-line entry point: `jargon daemon | app | toggle | again | note | status |
+"""Command-line entry point: `jargon daemon | app | toggle | again | note | read | status |
 transcribe | download`."""
 
 from __future__ import annotations
@@ -39,6 +39,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     fetch_parser.add_argument(
         "--voice", action="store_true", help="instead, the optional voice filter"
+    )
+    fetch_parser.add_argument(
+        "--reader", action="store_true", help="instead, the optional read-aloud model"
     )
     args = parser.parse_args(argv)
 
@@ -175,9 +178,8 @@ def transcribe_file(config: cfg.Config, args: argparse.Namespace) -> None:
 def fetch(_config: cfg.Config, args: argparse.Namespace) -> None:
     from jargon import downloads, ui
 
-    key = args.rewriter or (
-        "translator" if args.translator else "voice" if args.voice else "speech"
-    )
+    flags = {"translator": args.translator, "voice": args.voice, "reader": args.reader}
+    key = args.rewriter or next((key for key, on in flags.items() if on), "speech")
     if key in ui.ABOUT:
         print(ui.ABOUT[key])
     model = downloads.ALL[key]

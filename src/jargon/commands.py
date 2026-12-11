@@ -22,7 +22,7 @@ class Command:
     name: str  # sent over the localhost port, as `jargon NAME` does
     help: str
     setting: str  # the config key that holds its hotkey
-    gnome_folder: str  # its GNOME shortcut's folder before gestures (autosetup imports it)
+    gnome_folder: str = ""  # its GNOME shortcut's folder before gestures (autosetup imports it)
 
 
 COMMANDS = (  # in this order: the first wins if two have the same hotkey
@@ -39,6 +39,7 @@ COMMANDS = (  # in this order: the first wins if two have the same hotkey
         "note_hotkey",
         "jargon-note",
     ),
+    Command("read", "read the selection aloud, or stop reading", "read_hotkey"),
 )
 STYLE = "style "  # then the style's name
 

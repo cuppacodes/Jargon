@@ -14,7 +14,10 @@ is_mac = sys.platform == "darwin"
 is_windows = sys.platform == "win32"
 is_linux = not (is_mac or is_windows)
 
-datas = [(model_dir, f"models/{model_name}")]
+datas = [
+    (model_dir, f"models/{model_name}"),
+    (os.path.join(here, "..", "..", "src", "jargon", "voices"), "jargon/voices"),  # read aloud
+]
 binaries = []
 hiddenimports = []
 for package in ("onnx_asr", "onnxruntime", "tokenizers", *(["dbus_fast"] if is_linux else [])):
@@ -41,6 +44,7 @@ else:
     binaries += [
         (os.environ["JARGON_PORTAUDIO"], "."),
         (os.environ["JARGON_WL_COPY"], "bin"),
+        (os.environ["JARGON_WL_PASTE"], "bin"),  # reads the selection aloud
     ]
     runtime_hooks.append(os.path.join(here, "runtime_hook_linux.py"))
 

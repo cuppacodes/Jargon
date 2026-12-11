@@ -18,6 +18,7 @@ echo "==> Freezing the app"
 JARGON_MODEL_DIR="$model_dir" \
 JARGON_PORTAUDIO="$(ldconfig -p | awk '/libportaudio.so.2 /{print $NF; exit}')" \
 JARGON_WL_COPY="$(command -v wl-copy)" \
+JARGON_WL_PASTE="$(command -v wl-paste)" \
     uv run --frozen --group build pyinstaller --noconfirm \
         --workpath "$build/work" --distpath dist packaging/app/jargon.spec
 

@@ -1,5 +1,5 @@
 """The service behind every way in: the daemon, its localhost server, the hotkeys, styles,
-history and optional downloads, and what it asks the menu to show."""
+history, reading aloud and optional downloads, and what it asks the menu to show."""
 
 from __future__ import annotations
 
@@ -75,12 +75,14 @@ class Service:
 
     def __init__(self, config: cfg.Config, app: bool = False) -> None:
         """app: the packaged app (on Linux, it makes GNOME shortcuts for styles)."""
-        from jargon import commands
+        from jargon import commands, downloads
         from jargon.audio import Recorder
         from jargon.daemon import Daemon, Plan
         from jargon.feedback import Feedback
         from jargon.history import History
+        from jargon.reader import Reader
         from jargon.rewriter import Rewriter
+        from jargon.speaker import Speaker
         from jargon.transcriber import Transcriber
         from jargon.translator import Translator
         from jargon.voice import Voice
@@ -100,6 +102,17 @@ class Service:
         self.rewriter = Rewriter(config.threads, idle)
         self.translator = Translator(idle)
         self.voice = Voice(config.threads, idle)
+        threads = config.threads
+        self.reader = Reader(
+            lambda: Speaker(downloads.READER.folder(), threads),
+            idle,
+            on_change=lambda reading: self.menu.refresh(),
+        )
+        self.read_voice = config.read_voice
+        if cfg.IS_MACOS:  # reading the selection presses Cmd+C, which must be set up here
+            from jargon.output import keyboard
+
+            keyboard()
         self.only_my_voice = config.only_my_voice
         self.faster_rewriter = config.faster_rewriter
         self._input_device = config.input_device
@@ -115,7 +128,7 @@ class Service:
             feedback=self.feedback,
             plan_for=self.plan_for,
             max_record_seconds=config.max_record_seconds,
-            on_state_change=lambda state, job: self.menu.show(state, job.style),
+            on_state_change=self._state_changed,
             on_dictation=self._remember,
         )
         try:
@@ -132,15 +145,42 @@ class Service:
         self.normal = Plan(self._output(config), by_phrase=config.types_phrases)
         self.only_my_voice = config.only_my_voice
         self.faster_rewriter = config.faster_rewriter
+        self.read_voice = config.read_voice
         if config.history != self.history.on:
             self.history.turn(config.history)
             self.menu.show_history(self.history.entries())
+
+    def toggle(self, job: Job | None = None) -> None:
+        """Start dictating (`job`: a style or a note), or stop the current dictation."""
+        from jargon.daemon import NORMAL, State
+
+        self.daemon.toggle(job or NORMAL)
+        if self.daemon.state is State.IDLE:  # it couldn't start: reading carries on
+            self.reader.resume()
+
+    def _state_changed(self, state: State, job: Job) -> None:
+        from jargon.daemon import State
+
+        if state is State.IDLE:
+            self.reader.resume()
+        self.menu.show(state, job.style)
 
     def dictate(self, style: str) -> None:
         """Start dictating in a style (or stop the current dictation)."""
         from jargon.daemon import Job
 
-        self.daemon.toggle(Job(style=style))
+        self.toggle(Job(style=style))
+
+    def read(self) -> None:
+        """Read the selection aloud, or stop reading."""
+        from jargon import downloads, selection, ui
+
+        if not self.reader.reading and not downloads.READER.installed():
+            self.menu.show_result(ui.NEEDS["reader"])
+            self.feedback.error()
+        elif not self.reader.toggle(selection.text, self.read_voice):
+            self.menu.show_result(ui.NOTHING_TO_READ)
+            self.feedback.error()
 
     def check_styles(self, types: bool) -> None:
         """Reload styles.toml if it changed: its hotkeys, or a message if it has a mistake. The
@@ -181,7 +221,7 @@ class Service:
         """Start or stop dictating to a new note."""
         from jargon.daemon import NOTE
 
-        self.daemon.toggle(NOTE)
+        self.toggle(NOTE)
 
     def _save_note(self, text: str) -> Delivered:
         from jargon import editing, notes
@@ -200,6 +240,7 @@ class Service:
         from jargon import downloads, pipeline, rewriter
         from jargon.daemon import Plan
 
+        self.reader.pause()  # before the microphone opens
         size = rewriter.installed(self.faster_rewriter)  # fixed for this recording
 
         def rewrite(instruction: str, text: str) -> str:
@@ -246,6 +287,7 @@ class Service:
         from jargon.audio import Recorder
 
         recorder = Recorder(self._input_device)
+        self.reader.stop()
         recorder.start()
         return recorder.stop
 
@@ -304,7 +346,7 @@ class Service:
         if model.installed():
             if self.menu.confirm(f"Remove the {model.name}?", ui.remove_text(model), ui.REMOVE):
                 models = {"rewriter": self.rewriter, "translator": self.translator}
-                models["voice"] = self.voice
+                models |= {"voice": self.voice, "reader": self.reader}
                 models[model.needed_by].unload()
                 model.remove()
                 self.menu.refresh()
@@ -432,12 +474,18 @@ class Service:
         if command.startswith(commands.STYLE):
             self.dictate(command.removeprefix(commands.STYLE))
             return True
-        action = {"toggle": self.daemon.toggle, "again": self.again, "note": self.note}.get(command)
+        action = {
+            "toggle": self.toggle,
+            "again": self.again,
+            "note": self.note,
+            "read": self.read,
+        }.get(command)
         if action:
             action()
         return action is not None
 
     def close(self) -> None:
+        self.reader.stop()
         self.gestures.stop()
         self._binder.stop()
         self.daemon.shutdown()

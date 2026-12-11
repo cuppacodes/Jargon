@@ -65,11 +65,22 @@ VOICE_TEXT = (
     "VoxCeleb, CC BY 4.0), a 29 MB download. Nothing is sent anywhere.\n\nAfter it's "
     "downloaded, choose Learn my voice… and read a short passage aloud."
 )
+READER_TEXT = (
+    "Jargon can read the selected text aloud, or the clipboard if nothing is selected. It speaks "
+    "on this computer with Pocket TTS by Kyutai (CC BY 4.0), a 120 MB download. Nothing is sent "
+    "anywhere.\n\nIts two voices are copied from speakers in the VCTK recordings (CC BY 4.0)."
+    + (
+        " Reading the selection needs the typing permission; without it, copy first."
+        if IS_MACOS
+        else ""
+    )
+)
 ABOUT = {  # said before downloading each optional model (downloads.OPTIONAL)
     "small": REWRITER_TEXT.format(size="0.8B", download="0.55 GB"),
     "large": REWRITER_TEXT.format(size="2B", download="1.5 GB"),
     "translator": TRANSLATOR_TEXT,
     "voice": VOICE_TEXT,
+    "reader": READER_TEXT,
 }
 
 
@@ -85,7 +96,19 @@ def remove_text(model: Download) -> str:
 def downloaded_text(model: Download) -> str:
     if model.needed_by == "voice":
         return "Now choose Learn my voice… in the Voice filter menu, and read a passage aloud."
+    if model.needed_by == "reader":
+        return "Select some text, then press the read-aloud shortcut or use the Read aloud menu."
     return "Styles that need it use it from your next dictation."
+
+
+READ_ALOUD = "Read aloud"
+VOICE_NAMES = {"p286": "Newcastle man", "p269": "Newcastle woman"}  # speaker.VOICES
+NOTHING_TO_READ = "Nothing to read: select some text first"
+
+
+def read_label(reading: bool, shortcut: str) -> str:
+    verb = "Stop reading" if reading else "Read selection"
+    return f"{verb} ({shortcut})" if shortcut else verb
 
 
 VOICE_FILTER = "Voice filter"
@@ -143,6 +166,7 @@ def model_item(name: str, size: str, status: str | int) -> tuple[str, bool]:
 NEEDS = {
     "rewriter": "Styles with an instruction need the rewriter: download it from this menu",
     "translator": "Styles that translate need the translator: download it from this menu",
+    "reader": "Reading aloud needs its model: download it from the Read aloud menu",
 }
 RECENT_LENGTH = 40  # characters of each dictation shown in the Recent menu
 

@@ -146,6 +146,27 @@ in a new room or with background noise. A very different microphone, such as an 
 phone-quality headset, can make it cut more of you (15% in a simulation); if that happens, use
 **Learn my voice again…** with that microphone.
 
+**Read aloud (optional):** select some text anywhere and press **Ctrl+Alt+R**
+(**Ctrl+Option+R** on macOS); press it again to stop. Jargon reads it in a Newcastle voice,
+sentence by sentence, starting within a fraction of a second. If nothing is selected it reads
+the clipboard. Start dictating while it reads and it pauses, then carries on after. In the
+menu's **Read aloud**, choose **Download read-aloud model** (120 MB) first, and pick the voice:
+**Newcastle man** or **Newcastle woman**. It runs on your computer, about 13 times faster than
+real time on an Apple M-series Mac, with 350 MB of memory, which it frees after 10 idle minutes.
+
+How it gets the selection: Linux reads GNOME's selection directly. macOS and Windows press
+copy for you and then put your clipboard back; on macOS that needs the typing permission (as
+for **Type for me**), and without it Jargon reads whatever you copied last. On the command
+line: `jargon download --reader`, and `jargon read` to read or stop.
+
+The model is Kyutai's [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) (October 2026,
+English), exported to ONNX for Jargon by `packaging/export-speaker.py`, which checks the
+export against Kyutai's own code; it is downloaded from Jargon's GitHub release
+`read-aloud-2026-10`, and each file's checksum is checked. The two voices (in
+`src/jargon/voices`, 0.6 MB each) are what the model hears of two speakers from the
+[VCTK](https://datashare.ed.ac.uk/handle/10283/3443) recordings, p286 and p269, made once with
+Kyutai's voice copying. Jargon itself can't copy voices.
+
 **Your own words:** choose **Edit vocabulary…** in the menu. It opens `vocabulary.txt` (in
 the same folder as the config file) with examples. Put one word or name per line, and Jargon
 fixes near misses after transcribing (`Kubernetis` → `Kubernetes`); or write exactly what it
@@ -283,6 +304,8 @@ hold_seconds = 0.5          # how long a hold is (not on Linux)
 notes_folder = ""                  # empty: Documents/Jargon Notes
 faster_rewriter = false            # with both rewriters downloaded, use the faster one
 only_my_voice = false              # silence other voices; set up from the menu first
+read_hotkey = "ctrl+alt+r"         # read the selection aloud, or stop reading
+read_voice = "p286"                # p286 (Newcastle man) or p269 (Newcastle woman)
 ```
 
 After changing settings, restart the daemon
@@ -333,7 +356,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | Module | Responsibility |
 |---|---|
 | `cli.py` | Commands; starts the daemon or the app |
-| `commands.py` | The commands (toggle, again, note, styles) and how hotkeys reach them |
+| `commands.py` | The commands (toggle, again, note, read, styles) and how hotkeys reach them |
 | `service.py` | The service behind the hotkeys, the menu and `jargon toggle`; what it asks of a menu |
 | `daemon.py` | State machine: idle → recording → transcribing |
 | `audio.py` | Microphone capture |
@@ -356,6 +379,9 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `rewriter.py` | The optional rewriter (Qwen3.5 on onnxruntime) |
 | `translator.py` | The optional translator (versorMT-EU10 in NumPy) |
 | `voice.py` | The optional voice filter: voiceprint, learning, silencing other voices |
+| `speaker.py` | The optional read-aloud model (Pocket TTS on onnxruntime), sentence by sentence |
+| `reader.py` | Reading aloud: playing, pausing for dictation, stopping |
+| `selection.py` | The selected text (or the clipboard), on each system |
 | `downloads.py` | Every model Jargon can download: where from, which files, where to |
 | `idle.py` | Loading a model on first use and unloading it when idle |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcuts) |
@@ -390,4 +416,12 @@ the network follows their Apache 2.0 reference code.
 Optional voice filter: [WeSpeaker](https://github.com/wenet-e2e/wespeaker)'s
 [CAM++ model](https://huggingface.co/Wespeaker/wespeaker-voxceleb-campplus), licensed Apache
 2.0, trained on [VoxCeleb](https://www.robots.ox.ac.uk/~vgg/data/voxceleb/) (CC BY 4.0).
+
+Optional read aloud: [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) by
+[Kyutai](https://kyutai.org), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/);
+Jargon's ONNX export of it is under the same licence. The voices are derived from recordings of
+speakers p286 and p269 in the CSTR VCTK Corpus (Yamagishi, Veaux and MacDonald, University of
+Edinburgh), licensed CC BY 4.0, as enhanced by Kyutai in
+[kyutai/tts-voices](https://huggingface.co/kyutai/tts-voices).
+
 Jargon never bundles these models.

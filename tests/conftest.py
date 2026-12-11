@@ -15,9 +15,12 @@ def private_folders(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def no_downloads(monkeypatch):
     """No test downloads a model: a test that forgets to replace a download fails instead."""
+    import urllib.request
+
     import huggingface_hub
 
     def refuse(*args, **kwargs):
         raise RuntimeError("tests never download")
 
     monkeypatch.setattr(huggingface_hub, "snapshot_download", refuse)
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)  # GitHub releases

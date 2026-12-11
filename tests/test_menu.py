@@ -23,6 +23,7 @@ def test_the_menu_in_order():
         "Keep recent dictations",
         "Start at login",
         "Voice filter",
+        "Read aloud",
         "Custom instructions…",
         "Edit styles…",
         "Edit vocabulary…",
@@ -266,3 +267,35 @@ def test_the_faster_rewriter_can_be_chosen_once_both_are_downloaded():
     assert faster().enabled and not faster().checked
     faster().run()
     assert faster().checked and menu.saved == {"faster_rewriter": True}
+
+
+def read_aloud(menu):
+    return find(menu, ui.READ_ALOUD).children
+
+
+def test_read_aloud_waits_for_its_download():
+    menu = make_menu()
+    read, man, woman, download = read_aloud(menu)
+    assert read.label == f"Read selection ({describe('<ctrl>+<alt>+r')})" and not read.enabled
+    assert [man.label, woman.label] == ["Newcastle man", "Newcastle woman"]
+    assert not man.enabled and man.checked and not woman.checked
+    assert download.label == "Download read-aloud model (120 MB)…"
+    download.run()
+    assert menu.service.calls == [("download", "reader")]
+
+
+def test_read_aloud_reads_and_chooses_its_voice(tmp_path):
+    from jargon import downloads
+
+    downloads.READER.folder().mkdir(parents=True)
+    for name in downloads.READER.files:
+        (downloads.READER.folder() / name).write_bytes(b"")
+    menu = make_menu()
+    read, _, woman, _ = read_aloud(menu)
+    read.run()
+    woman.run()
+    assert menu.service.calls == ["read"]
+    assert menu._settings.config.read_voice == "p269"
+    assert read_aloud(menu)[2].checked
+    menu.service.reader.reading = True
+    assert read_aloud(menu)[0].label.startswith("Stop reading")

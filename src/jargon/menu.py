@@ -8,11 +8,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from jargon import downloads, ui, voice
+from jargon import downloads, speaker, ui, voice
 from jargon.daemon import State
 from jargon.hotkey import describe, friendly, parse
 from jargon.output import Delivered
-from jargon.settings import AUTO_TYPE, FASTER_REWRITER, KEYS, LABELS, ONLY_MY_VOICE, Settings
+from jargon.settings import (
+    AUTO_TYPE,
+    FASTER_REWRITER,
+    KEYS,
+    LABELS,
+    ONLY_MY_VOICE,
+    READ_VOICE,
+    Settings,
+)
 
 if TYPE_CHECKING:
     from jargon.service import Service
@@ -135,7 +143,7 @@ class Menu:
             Item(status, enabled=False),
             Item(
                 ui.toggle_label(self._state, shortcut),
-                lambda: service.daemon.toggle(),
+                lambda: service.toggle(),
                 enabled=self._state in (State.IDLE, State.RECORDING),
                 default=True,
             ),
@@ -152,6 +160,7 @@ class Menu:
                 for key in KEYS
             ),
             Item(ui.VOICE_FILTER, children=self._voice_filter()),
+            Item(ui.READ_ALOUD, children=self._read_aloud()),
             LINE,
             Item(ui.CUSTOM_INSTRUCTIONS, service.edit_styles),
             Item(ui.EDIT_STYLES, service.edit_styles),
@@ -191,6 +200,27 @@ class Menu:
             self._download(downloads.VOICE.key),
         )
 
+    def _read_aloud(self) -> tuple[Item, ...]:
+        installed, reading = downloads.READER.installed(), self._service.reader.reading
+        shortcut = describe(self._service.hotkeys["read"])
+        return (
+            Item(
+                ui.read_label(reading, shortcut),
+                self._service.read,
+                enabled=installed or reading,
+            ),
+            *(
+                Item(
+                    ui.VOICE_NAMES[name],
+                    lambda name=name: self.choose_voice(name),
+                    enabled=installed,
+                    checked=self._settings.config.read_voice == name,
+                )
+                for name in speaker.VOICES
+            ),
+            self._download(downloads.READER.key),
+        )
+
     def _download(self, key: str) -> Item:
         label, enabled = self._service.model_item(key)
         return Item(label, lambda: self._service.download(key), enabled=enabled)
@@ -202,6 +232,10 @@ class Menu:
         self.screen.redraw()
         if key == AUTO_TYPE and self._settings.is_on(key):
             self.screen.explain_typing(always=False)
+
+    def choose_voice(self, name: str) -> None:
+        self._settings.choose(READ_VOICE, name)
+        self.screen.redraw()
 
     def learn_voice(self) -> None:
         """Record while the passage is shown, until Done; then make the voiceprint from it."""

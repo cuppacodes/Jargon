@@ -71,13 +71,13 @@ def test_keyboard_layout_is_read_before_typing_starts(monkeypatch):
 
     monkeypatch.setattr(keyboard, "Controller", Controller)
     monkeypatch.setattr(output, "may_type", lambda: True)
-    output._keyboard.cache_clear()
+    output.keyboard.cache_clear()
     try:
         deliver = output.make_output("type")
         worker = threading.Thread(target=deliver, args=["hello"])
         worker.start()
         worker.join()
     finally:
-        output._keyboard.cache_clear()
+        output.keyboard.cache_clear()
     assert made_on == [threading.main_thread()]
     assert typed == ["hello "]

@@ -77,3 +77,9 @@ def test_save_keeps_other_settings(tmp_path):
     config = load(path)
     assert (config.phrase_mode, config.sounds, config.threads) == (True, False, 2)
     assert config.hotkey == '<ctrl>+"x"'
+
+
+def test_read_voice_must_be_one_of_the_voices(tmp_path):
+    assert load(write(tmp_path, 'read_voice = "p269"\n')).read_voice == "p269"
+    with pytest.raises(ConfigError, match="read_voice"):
+        load(write(tmp_path, 'read_voice = "alba"\n'))

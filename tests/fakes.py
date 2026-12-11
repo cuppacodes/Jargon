@@ -15,7 +15,14 @@ class FakeService:
         self.calls = []
         self.status = {key: "absent" for key in downloads.ALL}
         self.heard = []  # what record_voice "recorded", for learn_voice
-        self.daemon = SimpleNamespace(toggle=lambda: self.calls.append("toggle"))
+        self.reader = SimpleNamespace(reading=False)
+        self.hotkeys = {"read": "<ctrl>+<alt>+r"}
+
+    def toggle(self):
+        self.calls.append("toggle")
+
+    def read(self):
+        self.calls.append("read")
 
     def copy(self, text):
         self.calls.append(("copy", text))

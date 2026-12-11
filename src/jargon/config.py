@@ -59,6 +59,8 @@ class Config:
     only_my_voice: bool = False  # silence voices that aren't yours; needs voice.py set up
     history_hotkey: str = "<ctrl>+<alt>+h"  # delivers the latest dictation again
     note_hotkey: str = "<ctrl>+<alt>+n"  # dictates to a new note
+    read_hotkey: str = "<ctrl>+<alt>+r"  # reads the selection aloud, or stops reading
+    read_voice: str = "p286"  # speaker.VOICES
     # Any hotkey may be a gesture: "double ctrl+alt+j", "triple …" or "hold …" (not on Linux).
     tap_seconds: float = 0.3  # the longest pause between the taps of a double or triple tap
     hold_seconds: float = 0.5  # how long a hold is
@@ -114,6 +116,10 @@ def load(path: Path | None = None) -> Config:
     config = Config(**raw)
     if config.output not in OUTPUT_MODES:
         raise ConfigError(f"{path}: 'output' must be one of {', '.join(OUTPUT_MODES)}")
+    from jargon.speaker import VOICES
+
+    if config.read_voice not in VOICES:
+        raise ConfigError(f"{path}: 'read_voice' must be one of {', '.join(VOICES)}")
     return config
 
 

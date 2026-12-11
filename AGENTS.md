@@ -1,6 +1,6 @@
 # Working on Jargon: notes for coding agents
 
-Last updated 10 December 2026. Read this first, then [README.md](README.md) for how
+Last updated 11 December 2026. Read this first, then [README.md](README.md) for how
 the app works.
 
 ## What Jargon is
@@ -77,6 +77,20 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   and dropped: learned automatically, they let in 4–14% of others' windows (one blend: 2–3%);
   a second reading on a phone-quality headset kept far more of you but let in 13% of others,
   as such audio makes voices alike to the model. On that headset one print cuts 15% of you.
+- **Read aloud is optional, with two voices.** Kyutai's Pocket TTS (CC BY 4.0, English,
+  October 2026), chosen by ear over Kokoro (its espeak accents weren't heard as accents) and
+  Piper. Exported by `packaging/export-speaker.py` (the export matches Kyutai's own generation
+  to 0.0003 with the same noise); the int8 files are in the GitHub release
+  `read-aloud-2026-10`, pinned by SHA-256 in `downloads.READER`. The export of the April model
+  sounded worse. Voices: VCTK p286 and p269 (Newcastle), only those for now; each is the
+  model's input for its recording (`src/jargon/voices/*.npy`), made with Kyutai's voice copying,
+  which is gated behind their terms, so Jargon ships no voice copying. A new model version means
+  running the script again (it makes the voices too) and a new release.
+- **Reading pauses for dictation.** `Service.plan_for` pauses it before the microphone opens,
+  since opening it restarts PortAudio on macOS and Windows (`audio.rescan`); it resumes when the
+  dictation is over, or at once if it couldn't start. The selection: GNOME's primary selection
+  on Linux; Cmd+C (with the typing permission) or Ctrl+C elsewhere, then the clipboard is put
+  back; else the clipboard.
 - **Unsigned builds, no paid developer accounts.** Each app is built on its own OS.
 - **No CI.** No GitHub Actions; everything runs locally.
 - **Keep code simple and clean.**
@@ -176,7 +190,8 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 3. **NixOS.** Run `nix build` again and try the Home Manager module on a real system.
 4. **Android.** Measure speed and memory on a real phone, then add a keyboard with a mic button
    that types into any app. Release builds are signed with the local debug key for now.
-5. **Rewriter and translator on Windows.** Check the three download items (tkinter boxes),
-   and the speed of both rewriter sizes on an ordinary PC.
+5. **Rewriter, translator and read aloud on Windows.** Check the download items (tkinter
+   boxes), the speed of both rewriter sizes on an ordinary PC, and reading the selection
+   (Ctrl+C with the hotkey's keys let go first; untested).
 6. **Phrase pause length.** It's 0.7 s (`PHRASE_PAUSE_SECONDS` in `trim.py`). It
    could be longer or configurable.

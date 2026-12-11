@@ -160,7 +160,12 @@ def test_hotkeys_include_history_and_notes(service, monkeypatch):
     heard, ran = listen_here(service, monkeypatch), []
     monkeypatch.setattr(service, "note", lambda: ran.append("note"))
     service.bind_hotkeys(False)
-    assert list(heard[0]) == ["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+n"]
+    assert list(heard[0]) == [
+        "<ctrl>+<alt>+j",
+        "<ctrl>+<alt>+h",
+        "<ctrl>+<alt>+n",
+        "<ctrl>+<alt>+r",
+    ]
     heard[0]["<ctrl>+<alt>+n"]()
     assert ran == ["note"]
 
@@ -169,7 +174,7 @@ def test_the_dictate_hotkey_wins_a_clash(service, monkeypatch):
     heard = listen_here(service, monkeypatch)
     service.hotkeys["note"] = service.hotkeys["toggle"]
     service.bind_hotkeys(False)
-    assert list(heard[0]) == ["<ctrl>+<alt>+j", "<ctrl>+<alt>+h"]
+    assert list(heard[0]) == ["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+r"]
 
 
 def test_every_command_runs(service, monkeypatch):
@@ -179,6 +184,7 @@ def test_every_command_runs(service, monkeypatch):
     monkeypatch.setattr(service.daemon, "toggle", lambda job=None: ran.append("toggle"))
     monkeypatch.setattr(service, "again", lambda: ran.append("again"))
     monkeypatch.setattr(service, "note", lambda: ran.append("note"))
+    monkeypatch.setattr(service, "read", lambda: ran.append("read"))
     for command in commands.COMMANDS:
         assert service._handle(command.name) == "idle"
     assert ran == [c.name for c in commands.COMMANDS]
@@ -195,7 +201,7 @@ def test_gnome_shortcuts_press_the_keys(service, monkeypatch):
     service._binder = commands.GnomeKeys(5000)
     service.style_hotkeys = {"double <ctrl>+<alt>+j": "email"}
     service.bind_hotkeys(False)
-    assert set_up == [["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+n"]]
+    assert set_up == [["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+n", "<ctrl>+<alt>+r"]]
     assert service._handle("key ctrl+alt+n") == "idle" and ran == ["note"]
     service._handle("key ctrl+alt+j")
     service._handle("key ctrl+alt+j")  # GNOME sends no releases: two presses are a double tap
@@ -591,3 +597,71 @@ def test_jargon_key_sends_a_press(monkeypatch):
     assert sent == [f"key {friendly('<ctrl>+<alt>+j')}"]
     with pytest.raises(SystemExit):
         cli.main(["key", "double ctrl+alt+j"])  # a gesture is made of presses, not sent
+
+
+class FakeReader:
+    def __init__(self):
+        self.reading, self.calls = False, []
+
+    def toggle(self, text, voice):
+        self.calls.append(("toggle", text(), voice))
+        return bool(text())
+
+    def pause(self):
+        self.calls.append("pause")
+
+    def resume(self):
+        self.calls.append("resume")
+
+    def stop(self):
+        self.calls.append("stop")
+
+
+def _install_reader():
+    from jargon import downloads
+
+    downloads.READER.folder().mkdir(parents=True)
+    for name in downloads.READER.files:
+        (downloads.READER.folder() / name).write_bytes(b"")
+
+
+def test_reading_needs_its_download(service):
+    from jargon import ui
+
+    service.reader = FakeReader()
+    service.read()
+    assert service.menu.results == [ui.NEEDS["reader"]] and service.feedback.errors == 1
+    assert service.reader.calls == []
+
+
+def test_reading_reads_the_selection_in_the_chosen_voice(service, monkeypatch):
+    from jargon import selection, ui
+
+    _install_reader()
+    service.reader = FakeReader()
+    service.apply(Config(history=True, read_voice="p269"))
+    monkeypatch.setattr(selection, "text", lambda: "Hello there.")
+    service.read()
+    assert service.reader.calls == [("toggle", "Hello there.", "p269")]
+    monkeypatch.setattr(selection, "text", lambda: "")
+    service.read()
+    assert service.menu.results == [ui.NOTHING_TO_READ] and service.feedback.errors == 1
+
+
+def test_dictating_pauses_reading_until_it_is_over(service, monkeypatch):
+    from jargon.daemon import NORMAL, State
+
+    service.reader = FakeReader()
+    service.plan_for(NORMAL)  # a recording starts
+    service._state_changed(State.RECORDING, NORMAL)
+    service._state_changed(State.TRANSCRIBING, NORMAL)
+    assert service.reader.calls == ["pause"]
+    service._state_changed(State.IDLE, NORMAL)
+    assert service.reader.calls == ["pause", "resume"]
+
+
+def test_a_dictation_that_cannot_start_lets_reading_carry_on(service, monkeypatch):
+    service.reader = FakeReader()
+    monkeypatch.setattr(service.daemon, "toggle", lambda job: service.reader.pause())
+    service.toggle()
+    assert service.reader.calls == ["pause", "resume"]

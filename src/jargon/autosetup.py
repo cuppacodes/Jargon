@@ -120,6 +120,8 @@ def import_gnome_shortcuts(config: Config) -> Config:
 
     found: dict[str, str] = {}
     for command in COMMANDS:
+        if not command.gnome_folder:  # newer than GNOME's shortcuts
+            continue
         schema = f"{GNOME_SCHEMA}.custom-keybinding:{GNOME_FOLDER}{command.gnome_folder}/"
         try:
             hotkey = from_gnome(_gsettings("get", schema, "binding").strip("'"))

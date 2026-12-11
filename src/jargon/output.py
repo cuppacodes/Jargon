@@ -58,12 +58,12 @@ def type_text(text: str) -> Delivered:
         copy_to_clipboard(text.strip())
         return Delivered.COPIED
     else:
-        _keyboard().type(text)
+        keyboard().type(text)
     return Delivered.TYPED
 
 
 @cache
-def _keyboard() -> object:
+def keyboard() -> object:
     """Reads the keyboard layout, which macOS only allows on the main thread (else it crashes)."""
     from pynput.keyboard import Controller
 
@@ -74,7 +74,7 @@ def make_output(mode: str) -> Output:
     """Call this on the main thread; the result works on any."""
     if mode == "type":
         if IS_MACOS:
-            _keyboard()
+            keyboard()
         # Trailing space so consecutive dictations don't run together.
         return lambda text: type_text(text + " ")
 

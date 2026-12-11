@@ -1,4 +1,4 @@
-"""Let the packaged Linux app find the PortAudio library and wl-copy it ships with."""
+"""Let the packaged Linux app find the PortAudio library and wl-clipboard it ships with."""
 
 import ctypes.util
 import os

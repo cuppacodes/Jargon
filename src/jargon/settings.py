@@ -18,6 +18,7 @@ AUTO_TYPE, PHRASE_MODE, HISTORY, START_AT_LOGIN = KEYS = (
 )
 ONLY_MY_VOICE = "only_my_voice"  # in the Voice filter submenu, not with the others
 FASTER_REWRITER = "faster_rewriter"  # with the rewriters' download items
+READ_VOICE = "read_voice"  # chosen in the Read aloud submenu
 LABELS = {
     FASTER_REWRITER: "Use the faster rewriter",
     ONLY_MY_VOICE: "Hear only my voice",
@@ -48,6 +49,12 @@ class Settings:
 
     def is_available(self, key: str) -> bool:
         return key != PHRASE_MODE or self.config.types
+
+    def choose(self, key: str, value: str) -> None:
+        """A setting with a few values, like the read-aloud voice."""
+        self.config = replace(self.config, **{key: value})
+        self.apply(self.config)
+        self.save({key: value})
 
     def flip(self, key: str) -> None:
         if not self.is_available(key):
