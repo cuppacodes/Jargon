@@ -14,8 +14,8 @@ v2, int8 ONNX via onnx-asr, running on the CPU. Python 3.13 managed by uv, GPL-3
 
 | Platform | Click-to-run app | Status |
 |---|---|---|
-| macOS | `packaging/build-macos.sh` → `dist/Jargon.dmg` (menu-bar app) | **Working** on macOS 27.3, including Parakeet. A shortcut that toggled repeatedly and a crash while typing are fixed in code (see below) but not yet confirmed in daily use. |
-| Linux | `packaging/build-linux.sh` → `dist/Jargon-<arch>.AppImage` (top-bar icon) | **Working** on ARM (aarch64) in an Ubuntu 26.04 VM. Checked there: icon, pop-ups, dictation to the clipboard through a virtual microphone, and the three menu settings (clicked over D-Bus). The Intel/AMD (x86_64) AppImage has **not been built**. |
+| macOS | `packaging/build-macos.sh` → `dist/Jargon.dmg` (menu-bar app) | **Working** on macOS 27.3, including Parakeet. A shortcut that toggled repeatedly and a crash while typing are fixed in code (see below) but not yet confirmed in daily use. Read aloud plays and pauses correctly when driven from code; not yet tried with the real hotkey. |
+| Linux | `packaging/build-linux.sh` → `dist/Jargon-<arch>.AppImage` (top-bar icon) | **Working** on ARM (aarch64) in an Ubuntu 26.04 VM. Checked there: icon, pop-ups, dictation to the clipboard through a virtual microphone, the three menu settings (clicked over D-Bus), and read aloud (selection read through the GNOME shortcut, voice chosen from the menu). The Intel/AMD (x86_64) AppImage has **not been built**. |
 | Windows | `packaging/build-windows.ps1` → `dist/Jargon-Setup.exe` (tray app, Inno Setup) | **Written but never run on Windows.** Expect a fix or two on first build. |
 | Android | `packaging/build-android.sh` → `dist/Jargon.apk` | **Early test app** (`android/`, Kotlin): record, transcribe, copy, and show speed and memory. Works in the emulator; not tried on a phone. No keyboard yet. |
 | NixOS | `nix build`, Home Manager module `services.jargon` | Package builds and transcribes; the Home Manager module is untested on a real system. Not rebuilt since `dbus-fast` and `pillow` were added for the Linux icon. |
@@ -93,6 +93,12 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   back; else the clipboard.
 - **Unsigned builds, no paid developer accounts.** Each app is built on its own OS.
 - **No CI.** No GitHub Actions; everything runs locally.
+- **GitHub releases.** Files too big for the repo go in releases on cuppacodes/Jargon, pinned
+  by SHA-256 in `downloads.py`, never changed once published (a new model gets a new tag).
+  Published: `read-aloud-2026-10` (the read-aloud model; its tag points at the commit before
+  the export script). The apps are released as `v0.1.0` (`Jargon.dmg`,
+  `Jargon-aarch64.AppImage`) only after they have been tested by hand; that release is not
+  out yet. The release needs no Windows or x86_64 Linux file until those can be built.
 - **Keep code simple and clean.**
 - **Conventional Commits.** Every commit is `type(scope): summary`.
 
@@ -193,5 +199,8 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 5. **Rewriter, translator and read aloud on Windows.** Check the download items (tkinter
    boxes), the speed of both rewriter sizes on an ordinary PC, and reading the selection
    (Ctrl+C with the hotkey's keys let go first; untested).
-6. **Phrase pause length.** It's 0.7 s (`PHRASE_PAUSE_SECONDS` in `trim.py`). It
+6. **First app release.** Once `Jargon.dmg` and `Jargon-aarch64.AppImage` (built 11 December)
+   are tested by hand, publish them as `v0.1.0`, with notes drawn from the README (how to
+   open an unsigned app, what's missing: Windows and x86_64 Linux).
+7. **Phrase pause length.** It's 0.7 s (`PHRASE_PAUSE_SECONDS` in `trim.py`). It
    could be longer or configurable.
