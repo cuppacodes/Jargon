@@ -1,4 +1,4 @@
-"""First-launch setup for the packaged app: start at login and, on GNOME, the shortcut.
+"""Setup for the packaged app: start at login and, on GNOME, the shortcuts.
 
 Every step is idempotent and runs on each launch, so moving the app repairs itself.
 """
@@ -12,28 +12,23 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from jargon.commands import COMMANDS
-from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS, Config
+from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS, Config, save
 
 log = logging.getLogger(__name__)
 
 GNOME_SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
 GNOME_FOLDER = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
-GNOME_PATH = f"{GNOME_FOLDER}{COMMANDS[0].gnome_folder}/"  # the dictate shortcut
-GNOME_KEY = f"{GNOME_SCHEMA}.custom-keybinding:{GNOME_PATH}"
 
 
-def run(port: int, start_at_login: bool) -> None:
-    steps = [lambda: set_start_at_login(start_at_login)]
-    if IS_LINUX:
-        steps.append(lambda: _setup_gnome_shortcut(port))
-    for step in steps:
-        try:
-            step()
-        except Exception:
-            log.exception("First-launch setup failed; Jargon still works without it")
+def run(start_at_login: bool) -> None:
+    try:
+        set_start_at_login(start_at_login)
+    except Exception:
+        log.exception("Start at login failed; Jargon still works without it")
 
 
 def set_start_at_login(on: bool) -> None:
@@ -71,33 +66,10 @@ def toggle_command(port: int, command: str = "toggle") -> str:
     return f"bash -c 'echo {command} > /dev/tcp/127.0.0.1/{port}'"
 
 
-def with_binding(current: str, path: str) -> str | None:
-    """Add `path` to a gsettings string list; None if it is already there."""
-    paths = ast.literal_eval(current.removeprefix("@as ").strip())
-    return None if path in paths else str([*paths, path])
-
-
 def _gsettings(*args: str) -> str:
     return subprocess.run(
         ["gsettings", *args], capture_output=True, text=True, check=True
     ).stdout.strip()
-
-
-def gnome_shortcut() -> str:
-    """The shortcut GNOME has for Jargon, e.g. '<ctrl>+<alt>+j'; empty if there is none."""
-    from jargon.hotkey import from_gnome
-
-    try:
-        return from_gnome(_gsettings("get", GNOME_KEY, "binding").strip("'"))
-    except (OSError, subprocess.CalledProcessError, ValueError):
-        return ""  # not GNOME, or a key Jargon can't name
-
-
-def set_gnome_shortcut(hotkey: str) -> None:
-    """Change Jargon's GNOME shortcut, as Settings > Keyboard would."""
-    from jargon.hotkey import to_gnome
-
-    _gsettings("set", GNOME_KEY, "binding", to_gnome(hotkey))
 
 
 def _set_login_linux(on: bool) -> None:
@@ -110,49 +82,56 @@ def _set_login_linux(on: bool) -> None:
     autostart.write_text(autostart_entry(launcher()))
 
 
-STYLE_FOLDER = "jargon-style-"
+KEY_FOLDER = "jargon-key-"  # then the key combination, e.g. jargon-key-ctrl-alt-j
 
 
-def set_style_shortcuts(port: int, hotkeys: dict[str, str]) -> None:
-    """One GNOME shortcut per style (hotkey -> style name); removes those of styles now gone."""
+def set_shortcuts(port: int, combos: list[str]) -> None:
+    """One GNOME shortcut per key combination, which sends `key COMBO` to Jargon; removes
+    Jargon's others (including those from before gestures: jargon, jargon-again, …)."""
     if not IS_LINUX or shutil.which("gsettings") is None:
-        return
-    from jargon.hotkey import to_gnome
+        return  # not GNOME: the user binds `jargon toggle` themselves
+    from jargon.hotkey import describe, friendly, to_gnome
 
-    wanted = {f"{GNOME_FOLDER}{STYLE_FOLDER}{name}/": (name, key) for key, name in hotkeys.items()}
+    wanted = {f"{GNOME_FOLDER}{KEY_FOLDER}{friendly(c).replace('+', '-')}/": c for c in combos}
     paths = ast.literal_eval(
         _gsettings("get", GNOME_SCHEMA, "custom-keybindings").removeprefix("@as ").strip()
     )
-    for path in paths:
-        if STYLE_FOLDER in path and path not in wanted:
+    ours = [p for p in paths if p.startswith(f"{GNOME_FOLDER}jargon")]
+    for path in ours:
+        if path not in wanted:
             _gsettings("reset-recursively", f"{GNOME_SCHEMA}.custom-keybinding:{path}")
-    kept = [p for p in paths if STYLE_FOLDER not in p or p in wanted]
-    new = kept + [p for p in wanted if p not in kept]
+    new = [p for p in paths if p not in ours or p in wanted]
+    new += [p for p in wanted if p not in new]
     if new != paths:
         _gsettings("set", GNOME_SCHEMA, "custom-keybindings", str(new))
-    for path, (name, key) in wanted.items():
+    for path, combo in wanted.items():
         schema = f"{GNOME_SCHEMA}.custom-keybinding:{path}"
-        _gsettings("set", schema, "name", f"Jargon: dictate in the {name} style")
-        _gsettings("set", schema, "command", toggle_command(port, f"style {name}"))
-        _gsettings("set", schema, "binding", to_gnome(key))
+        _gsettings("set", schema, "name", f"Jargon: {describe(combo)}")
+        _gsettings("set", schema, "command", toggle_command(port, f"key {friendly(combo)}"))
+        _gsettings("set", schema, "binding", to_gnome(combo))
 
 
-def _setup_gnome_shortcut(port: int) -> None:
-    if shutil.which("gsettings") is None:
-        return  # not GNOME: the user binds `jargon toggle` themselves
+def import_gnome_shortcuts(config: Config) -> Config:
+    """Jargon's shortcuts used to be GNOME's, changed in its settings. Those changed there are
+    saved in Jargon's config, once: set_shortcuts then replaces the old shortcuts."""
+    if not IS_LINUX or shutil.which("gsettings") is None:
+        return config
+    from jargon.hotkey import from_gnome, parse
 
-    from jargon.hotkey import to_gnome
-
+    found: dict[str, str] = {}
     for command in COMMANDS:
-        path = f"{GNOME_FOLDER}{command.gnome_folder}/"
-        key = f"{GNOME_SCHEMA}.custom-keybinding:{path}"
-        updated = with_binding(_gsettings("get", GNOME_SCHEMA, "custom-keybindings"), path)
-        if updated:
-            _gsettings("set", GNOME_SCHEMA, "custom-keybindings", updated)
-        _gsettings("set", key, "name", command.gnome_name)
-        _gsettings("set", key, "command", toggle_command(port, command.name))
-        if _gsettings("get", key, "binding") in ("''", ""):  # keep a shortcut the user changed
-            _gsettings("set", key, "binding", to_gnome(getattr(Config(), command.setting)))
+        schema = f"{GNOME_SCHEMA}.custom-keybinding:{GNOME_FOLDER}{command.gnome_folder}/"
+        try:
+            hotkey = from_gnome(_gsettings("get", schema, "binding").strip("'"))
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            continue
+        if hotkey and hotkey != parse(getattr(Config(), command.setting)):
+            found[command.setting] = hotkey
+    if found:
+        log.info("Keeping the shortcuts changed in GNOME's settings: %s", found)
+        save(found)
+        config = replace(config, **found)
+    return config
 
 
 # macOS

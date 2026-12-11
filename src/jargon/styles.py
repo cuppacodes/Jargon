@@ -32,7 +32,8 @@ EXAMPLE = """\
 # instruction = "..."  free text for the optional rewriter, e.g. "Make it more formal."
 # translate = "fr"     into de, el, es, fr, it, nl, pl, pt or ro, with the optional translator
 #                      (the rewriter is too small to translate well)
-# hotkey = "ctrl+alt+e"  (ctrl+option+e on macOS) dictates in that style
+# hotkey = "ctrl+alt+e"  (ctrl+option+e on macOS) dictates in that style; put double,
+#   triple or hold in front for a gesture, e.g. "double ctrl+alt+j" (no hold on Linux)
 
 [default]
 # remove_fillers = true
@@ -61,7 +62,7 @@ class StyleError(ValueError):
 @dataclass(frozen=True)
 class Style:
     name: str = DEFAULT
-    hotkey: str = ""  # pynput form, e.g. '<ctrl>+<alt>+e'
+    hotkey: str = ""  # Jargon's form, e.g. '<ctrl>+<alt>+e' or 'double <ctrl>+<alt>+e'
     remove_fillers: bool = False
     lowercase: bool = False
     capitalise: bool = False
@@ -189,7 +190,7 @@ def _hotkey(name: str, value: object, used: set[str]) -> str:
     if name == DEFAULT:
         raise StyleError("[default] uses the dictate hotkey; set that in the menu")
     try:
-        hotkey = value if value.startswith("<") else parse(value)
+        hotkey = parse(value)
     except (AttributeError, ValueError) as e:
         raise StyleError(f"[{name}] hotkey: {e}") from None
     if hotkey in used:

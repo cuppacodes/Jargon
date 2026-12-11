@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw
 
-from jargon.config import IS_MACOS
+from jargon.config import IS_LINUX, IS_MACOS
 from jargon.daemon import State
 from jargon.hotkey import example
 from jargon.output import Delivered
@@ -34,7 +34,11 @@ RESULTS = {
 CHANGE_SHORTCUT = "Change shortcut…"
 QUIT = "Quit Jargon"
 ASK_TITLE = "Change shortcut"
-ASK_TEXT = f"Type modifiers and a key joined by +, e.g. {example()}."
+ASK_TEXT = (
+    f"Type modifiers and a key joined by +, e.g. {example()}. Put double, triple"
+    + ("" if IS_LINUX else " or hold")
+    + " in front for a gesture."
+)
 SAVE, CANCEL = "Save", "Cancel"
 REJECTED = "That shortcut didn't work"
 RUNNING = "Jargon is running"

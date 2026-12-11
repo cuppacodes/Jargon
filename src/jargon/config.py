@@ -53,12 +53,15 @@ class Config:
     sounds: bool = True
     phrase_mode: bool = False  # type each phrase when you pause; needs output = "type"
     start_at_login: bool = False  # the packaged app only; ticked in its menu
-    hotkey: str = "<ctrl>+<alt>+j"  # Windows/macOS; on Linux bind `jargon toggle` in GNOME.
+    hotkey: str = "<ctrl>+<alt>+j"  # dictates; the Linux app makes GNOME shortcuts for these
     history: bool = False  # keep the last 10 dictations in memory, for the Recent menu
     faster_rewriter: bool = False  # with both rewriters downloaded, use the faster one
     only_my_voice: bool = False  # silence voices that aren't yours; needs voice.py set up
     history_hotkey: str = "<ctrl>+<alt>+h"  # delivers the latest dictation again
     note_hotkey: str = "<ctrl>+<alt>+n"  # dictates to a new note
+    # Any hotkey may be a gesture: "double ctrl+alt+j", "triple …" or "hold …" (not on Linux).
+    tap_seconds: float = 0.3  # the longest pause between the taps of a double or triple tap
+    hold_seconds: float = 0.5  # how long a hold is
     notes_folder: str = ""  # empty: Documents/Jargon Notes
 
     @property
@@ -105,7 +108,7 @@ def load(path: Path | None = None) -> Config:
     for key, value in raw.items():
         if key not in known:
             raise ConfigError(f"{path}: unknown setting '{key}'")
-        if type(value) is not known[key]:
+        if type(value) is not known[key] and not (known[key] is float and type(value) is int):
             raise ConfigError(f"{path}: '{key}' must be {known[key].__name__}")
 
     config = Config(**raw)

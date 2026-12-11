@@ -90,10 +90,19 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   - Unsigned rebuilds may need the permission removed and re-added.
 - **macOS hotkeys.** Don't watch the keyboard with pynput: if Ctrl is released before J, Option
   turns the J release into "∆", J looks stuck and Ctrl+Option alone toggles. `hotkey_macos.py`
-  uses the system hotkey service, which also needs no permission. Windows still uses pynput.
+  uses the system hotkey service, which also needs no permission and reports releases too.
+  Windows still uses pynput (its own matching, for releases).
+- **Gestures are on key combinations only.** Any hotkey may start with double, triple or hold
+  (`gestures.py`). Lone modifiers (double-tap Ctrl) were ruled out: they need every key
+  watched (a new macOS permission, root-like access on Linux). A press waits only when a
+  gesture shares its keys. Linux has no hold: GNOME shortcuts send a press, never a release.
+- **Linux shortcuts are Jargon's.** One GNOME shortcut per key combination sends `key COMBO`
+  (spelled without < >, which the shell would read); the config, not GNOME, is the truth, and
+  GNOME entries are rewritten at launch. Shortcuts changed in GNOME before this were copied into
+  the config once (`import_gnome_shortcuts`).
 - **History stays in memory.** "Keep recent dictations" is off by default and keeps 10 in a
   deque, never on disk. Choosing one from Recent copies it; the history hotkey (and `jargon
-  again` on Linux, a second GNOME binding) delivers the latest through the current output.
+  again`) delivers the latest through the current output.
 - **Vocabulary is fixed after transcription.** Parakeet's decoding is untouched. Pairs are
   exact; listed words also catch near misses, but only when spelling (difflib ≥ 0.85, or 0.8
   if the sound is very close) and the consonant skeleton both match, never for common English
@@ -108,7 +117,7 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   bullets. The file is reread for each recording; a watcher thread reloads its hotkeys every
   2 s (on macOS they are registered on the main thread). Any mistake, including a hotkey
   clash, makes every style plain and shows the reason in the menu. Names are short because
-  Linux sends `style NAME` over the 64-byte IPC line; GNOME gets a `jargon-style-NAME` binding.
+  `jargon toggle --style NAME` sends `style NAME` over the 64-byte IPC line.
 - **Same app everywhere.** The menu is described once, in `menu.py` (items, what they do,
   the "Change shortcut…" flow), with wording and icons in `ui.py`. Each system only draws it
   and shows its own boxes (an alert on macOS, zenity on Linux, tkinter on Windows). Only macOS

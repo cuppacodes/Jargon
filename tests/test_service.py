@@ -4,6 +4,7 @@ import pytest
 
 from jargon import audio, cli, feedback, ipc, output, transcriber
 from jargon.config import Config
+from jargon.hotkey import friendly
 from jargon.output import Delivered
 from jargon.service import NoMenu, Service
 
@@ -141,10 +142,17 @@ def test_open_notes_folder_makes_it(service, monkeypatch, tmp_path):
 def listen_here(service, monkeypatch):
     """Hotkeys heard in Jargon itself, as on macOS and Windows; returns each set listened to."""
     from jargon import commands, hotkey
+    from jargon.gestures import Gestures
 
     heard = []
-    monkeypatch.setattr(hotkey, "listen", lambda keys, types: heard.append(keys) or (lambda: None))
-    service._binder = commands.Listener(service.run)
+
+    def listen(combos, press, release, types):
+        heard.append({c: lambda c=c: (press(c), release(c)) for c in combos})  # a key press
+        return lambda: None
+
+    monkeypatch.setattr(hotkey, "listen", listen)
+    monkeypatch.setattr(Gestures, "_start", lambda self, command: self._run(command))  # at once
+    service._binder = commands.Listener()
     return heard
 
 
@@ -177,25 +185,32 @@ def test_every_command_runs(service, monkeypatch):
     assert service._handle("dance").startswith("error: unknown command")
 
 
-def test_gnome_gets_the_styles_shortcuts(monkeypatch):
+def test_gnome_shortcuts_press_the_keys(service, monkeypatch):
     from jargon import autosetup, commands
+    from jargon.gestures import Gestures
 
-    set_up = []
-    monkeypatch.setattr(autosetup, "set_style_shortcuts", lambda port, keys: set_up.append(keys))
-    commands.GnomeStyles(5000).bind(
-        {"<ctrl>+<alt>+j": "toggle", "<ctrl>+<alt>+e": "style email"}, False
-    )
-    assert set_up == [{"<ctrl>+<alt>+e": "email"}]
+    set_up, ran = [], []
+    monkeypatch.setattr(autosetup, "set_shortcuts", lambda port, combos: set_up.append(combos))
+    monkeypatch.setattr(Gestures, "_start", lambda self, command: ran.append(command))
+    service._binder = commands.GnomeKeys(5000)
+    service.style_hotkeys = {"double <ctrl>+<alt>+j": "email"}
+    service.bind_hotkeys(False)
+    assert set_up == [["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+n"]]
+    assert service._handle("key ctrl+alt+n") == "idle" and ran == ["note"]
+    service._handle("key ctrl+alt+j")
+    service._handle("key ctrl+alt+j")  # GNOME sends no releases: two presses are a double tap
+    assert ran == ["note", "style email"]
+    assert service._handle("key ctrl+nonsense").startswith("error")
 
 
 def test_the_linux_daemon_leaves_hotkeys_to_the_desktop(monkeypatch):
     from jargon import commands
 
     monkeypatch.setattr(commands.cfg, "IS_LINUX", True)
-    assert isinstance(commands.binder(print, 5000, app=False), commands.Unbound)
-    assert isinstance(commands.binder(print, 5000, app=True), commands.GnomeStyles)
+    assert isinstance(commands.binder(5000, app=False), commands.Unbound)
+    assert isinstance(commands.binder(5000, app=True), commands.GnomeKeys)
     monkeypatch.setattr(commands.cfg, "IS_LINUX", False)
-    assert isinstance(commands.binder(print, 5000, app=True), commands.Listener)
+    assert isinstance(commands.binder(5000, app=True), commands.Listener)
 
 
 def test_cli_has_every_command(monkeypatch):
@@ -567,3 +582,12 @@ def test_each_recording_keeps_the_rewriter_it_started_with(service, monkeypatch,
     better.steps.at_end("hello")
     faster.steps.at_end("hello")
     assert used == [rewriter.LARGE, rewriter.SMALL]
+
+
+def test_jargon_key_sends_a_press(monkeypatch):
+    sent = []
+    monkeypatch.setattr(cli, "_send", lambda config, command: sent.append(command) or "idle")
+    cli.main(["key", "Ctrl + Alt + J"])
+    assert sent == [f"key {friendly('<ctrl>+<alt>+j')}"]
+    with pytest.raises(SystemExit):
+        cli.main(["key", "double ctrl+alt+j"])  # a gesture is made of presses, not sent

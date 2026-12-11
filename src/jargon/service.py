@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from jargon import config as cfg
 from jargon import ipc
+from jargon.gestures import Gestures
 from jargon.output import Delivered, Output
 
 if TYPE_CHECKING:
@@ -58,6 +59,17 @@ class NoMenu:
         job(*args)
 
 
+def hotkey_setting(config: cfg.Config, setting: str) -> str:
+    """A hotkey from the config in Jargon's form; the default if it can't be used."""
+    from jargon.hotkey import parse
+
+    try:
+        return parse(getattr(config, setting))
+    except ValueError as e:
+        log.error("%s in config.toml: %s Using the default.", setting, e)
+        return parse(getattr(cfg.Config(), setting))
+
+
 class Service:
     """The daemon, its localhost server, and the commands its hotkeys and `jargon` send."""
 
@@ -78,8 +90,10 @@ class Service:
         # hotkey -> style name, from styles.toml; None until it is read, which binds all hotkeys
         self.style_hotkeys: dict[str, str] | None = None
         self._styles_seen: float | None = -1.0
-        self.hotkeys = {c.name: getattr(config, c.setting) for c in commands.COMMANDS}
-        self._binder = commands.binder(self.run, config.port, app)
+        self.hotkeys = {c.name: hotkey_setting(config, c.setting) for c in commands.COMMANDS}
+        self._binder = commands.binder(config.port, app)
+        self._gesture_seconds = (config.tap_seconds, config.hold_seconds)
+        self.gestures = Gestures({}, self.run)
         self.notes_folder = config.notes_folder
         self.history = History(config.history)
         idle = config.idle_unload_minutes * 60  # each model unloads this long after its last use
@@ -397,12 +411,24 @@ class Service:
             keys.setdefault(self.hotkeys[command.name], command.name)
         for hotkey, name in (self.style_hotkeys or {}).items():
             keys.setdefault(hotkey, commands.style(name))
-        self._binder.bind(keys, types)
+        self.gestures.stop()
+        self.gestures = Gestures(keys, self.run, *self._gesture_seconds)
+        gestures = self.gestures
+        self._binder.bind(gestures.combos(), gestures.press, gestures.release, types)
 
     def run(self, command: str) -> bool:
         """Run a command (commands.COMMANDS, or `style NAME`); False if there is no such one."""
         from jargon import commands
 
+        if command.startswith(commands.KEY):  # from a GNOME shortcut
+            from jargon.hotkey import parse
+
+            try:
+                combo = parse(command.removeprefix(commands.KEY))
+            except ValueError:
+                return False
+            self.gestures.press(combo, releases=self._binder.releases)
+            return True
         if command.startswith(commands.STYLE):
             self.dictate(command.removeprefix(commands.STYLE))
             return True
@@ -412,6 +438,7 @@ class Service:
         return action is not None
 
     def close(self) -> None:
+        self.gestures.stop()
         self._binder.stop()
         self.daemon.shutdown()
         self.server.server_close()

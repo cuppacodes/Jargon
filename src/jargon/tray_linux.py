@@ -204,10 +204,8 @@ class Tray:
                 found = [[i, _entry(layout[i][0])] for i in wanted if layout.get(i, (None,))[0]]
                 return Message.new_method_return(msg, "a(ia{sv})", [found])
             case "AboutToShow":
-                self._menu.reread_hotkey()
                 return Message.new_method_return(msg, "b", [False])
             case "AboutToShowGroup":
-                self._menu.reread_hotkey()
                 return Message.new_method_return(msg, "aiai", [[], []])
             case "Event":
                 self._on_event(layout, msg.body[0], msg.body[1])

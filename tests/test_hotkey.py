@@ -12,6 +12,10 @@ from jargon.hotkey import describe, friendly, from_gnome, parse, to_gnome
         ("cmd+shift+space", "<cmd>+<shift>+<space>"),
         ("ctrl+f5", "<ctrl>+<f5>"),
         ("ctrl+ctrl+k", "<ctrl>+k"),
+        ("double ctrl+alt+j", "double <ctrl>+<alt>+j"),
+        ("Triple Ctrl + Alt + J", "triple <ctrl>+<alt>+j"),
+        ("triple <ctrl>+<alt>+j", "triple <ctrl>+<alt>+j"),
+        ("<cmd>+<space>", "<cmd>+<space>"),
     ],
 )
 def test_parse(text, expected):
@@ -84,3 +88,19 @@ def test_typing_permission_name(monkeypatch, version, name):
 
     monkeypatch.setattr(platform, "mac_ver", lambda: (version, ("", "", ""), ""))
     assert typing_permission() == name
+
+
+def test_gestures_are_named(monkeypatch):
+    monkeypatch.setitem(hotkey.NAMES, "<alt>", "Alt")
+    monkeypatch.setattr(hotkey, "IS_LINUX", False)
+    assert describe("double <ctrl>+<alt>+j") == "Double Ctrl+Alt+J"
+    assert friendly("hold <ctrl>+<alt>+<space>") == "hold ctrl+alt+space"
+    assert parse(friendly("triple <ctrl>+<alt>+j")) == "triple <ctrl>+<alt>+j"
+    assert hotkey.split("<ctrl>+j") == ("", "<ctrl>+j")
+
+
+def test_linux_cannot_hold(monkeypatch):
+    monkeypatch.setattr(hotkey, "IS_LINUX", True)
+    with pytest.raises(ValueError, match="let go"):
+        parse("hold ctrl+alt+j")
+    assert parse("double ctrl+alt+j") == "double <ctrl>+<alt>+j"

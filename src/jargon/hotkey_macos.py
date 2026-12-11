@@ -1,15 +1,14 @@
 """Global hotkey on macOS through the system's own hotkey service (Carbon).
 
-macOS matches the keys itself and reports each press once, however the keys are released or
-held. Unlike watching the keyboard, this needs no permission. Call it on the main thread, which
-must then run the AppKit event loop.
+macOS matches the keys itself and reports each press once, however long the keys are held, and
+its release. Unlike watching the keyboard, this needs no permission. Call it on the main
+thread, which must then run the AppKit event loop.
 """
 
 from __future__ import annotations
 
 import ctypes
 import logging
-import threading
 from collections.abc import Callable
 from ctypes import POINTER, byref, c_int32, c_uint32, c_void_p
 
@@ -17,7 +16,7 @@ log = logging.getLogger(__name__)
 
 MODIFIERS = {"<cmd>": 1 << 8, "<shift>": 1 << 9, "<alt>": 1 << 11, "<ctrl>": 1 << 12}
 KEYBOARD_CLASS = int.from_bytes(b"keyb")
-HOTKEY_PRESSED = 5
+HOTKEY_PRESSED, HOTKEY_RELEASED = 5, 6
 
 
 class _EventType(ctypes.Structure):
@@ -40,6 +39,8 @@ carbon.RegisterEventHotKey.argtypes = [
 ]  # fmt: skip
 carbon.UnregisterEventHotKey.argtypes = [c_void_p]
 carbon.RemoveEventHandler.argtypes = [c_void_p]
+carbon.GetEventKind.argtypes = [c_void_p]
+carbon.GetEventKind.restype = c_uint32
 carbon.GetEventParameter.argtypes = [
     c_void_p, c_uint32, c_uint32, c_void_p, ctypes.c_ulong, c_void_p, c_void_p,
 ]  # fmt: skip
@@ -47,27 +48,31 @@ DIRECT_OBJECT, HOTKEY_ID_TYPE = int.from_bytes(b"----"), int.from_bytes(b"hkid")
 SIGNATURE = int.from_bytes(b"jrgn")
 
 
-def listen(hotkeys: dict[str, Callable[[], None]]) -> Callable[[], None]:
-    """Call each hotkey's function in a new thread on each press. Returns a function to stop."""
-    callbacks = list(hotkeys.values())
+def listen(
+    combos: list[str], press: Callable[[str], None], release: Callable[[str], None]
+) -> Callable[[], None]:
+    """Call press or release with the combination, on the main thread; they must return
+    quickly. Returns a function to stop."""
 
     @_Handler
-    def pressed(_call: int, event: int, _data: int) -> int:
+    def happened(_call: int, event: int, _data: int) -> int:
         which = _HotKeyID()
         carbon.GetEventParameter(
             event, DIRECT_OBJECT, HOTKEY_ID_TYPE, None, ctypes.sizeof(which), None, byref(which)
         )
-        if 0 < which.id <= len(callbacks):
-            # Opening the microphone takes a moment; don't hold up the menu meanwhile.
-            threading.Thread(target=callbacks[which.id - 1], daemon=True).start()
+        if 0 < which.id <= len(combos):
+            report = press if carbon.GetEventKind(event) == HOTKEY_PRESSED else release
+            report(combos[which.id - 1])
         return 0
 
     target = carbon.GetApplicationEventTarget()
-    event = _EventType(KEYBOARD_CLASS, HOTKEY_PRESSED)
+    events = (_EventType * 2)(
+        _EventType(KEYBOARD_CLASS, HOTKEY_PRESSED), _EventType(KEYBOARD_CLASS, HOTKEY_RELEASED)
+    )
     handler = c_void_p()
-    carbon.InstallEventHandler(target, pressed, 1, byref(event), None, byref(handler))
+    carbon.InstallEventHandler(target, happened, 2, events, None, byref(handler))
     registrations = []
-    for number, hotkey in enumerate(hotkeys, start=1):
+    for number, hotkey in enumerate(combos, start=1):
         key, modifiers = codes(hotkey)
         registration = c_void_p()
         name = _HotKeyID(SIGNATURE, number)
@@ -77,7 +82,7 @@ def listen(hotkeys: dict[str, Callable[[], None]]) -> Callable[[], None]:
         else:
             registrations.append(registration)
 
-    def stop(_keep_alive: object = pressed) -> None:
+    def stop(_keep_alive: object = happened) -> None:
         for registration in registrations:
             carbon.UnregisterEventHotKey(registration)
         carbon.RemoveEventHandler(handler)

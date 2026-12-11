@@ -22,8 +22,9 @@ shortcut ──► jargon toggle ──TCP 127.0.0.1──► jargon daemon
   login unless you ask: tick **Start at login** in the app's menu, or install from source
   with `--start-at-login`. It loads the model while you speak and unloads it after 10 idle
   minutes.
-- On **Linux**, a GNOME keyboard shortcut runs `jargon toggle`. On **Windows** and **macOS**,
-  the daemon listens for the hotkey itself.
+- On **Windows** and **macOS** the app listens for its hotkeys itself. On **Linux** it makes a
+  GNOME keyboard shortcut for each, which sends `jargon key ctrl+alt+j` (the command-line
+  install: bind `jargon toggle` yourself).
 - The daemon never touches the network. Models are fetched only by `jargon download`.
 
 ### Speed and memory
@@ -98,10 +99,10 @@ them. Linux uses a GNOME shortcut for `jargon note`.
 `styles.toml` (next to the config file) with examples. Each `[table]` is a style with simple
 rules (`remove_fillers`, `lowercase`, `capitalise`, `full_stop`, `bullets`, `replace`) and,
 optionally, its own `hotkey`; press it to dictate in that style, and the menu shows
-"Recording (email)…". `[default]` is used by the normal dictate shortcut and by new notes.
+"Recording (email)…". A hotkey can be a gesture, such as `double ctrl+alt+j` (see
+*Changing the shortcut*). `[default]` is used by the normal dictate shortcut and by new notes.
 Changes apply within a couple of seconds; if the file has a mistake, the menu says what it is
-and the text is left plain. On Linux each style's hotkey becomes a GNOME shortcut for
-`jargon toggle --style NAME`.
+and the text is left plain.
 
 **Rewriting and translating (optional):** a style can also have an `instruction` ("Rewrite as
 a short, polite email") or `translate = "fr"`. These need a model, downloaded from the menu
@@ -152,9 +153,16 @@ hears, then `->`, then what you want (`cube cuddle -> kubectl`). Common English 
 changed. Changes apply from your next dictation.
 
 **Changing the shortcut:** choose **Change shortcut…** in the menu and type the one you
-want, e.g. `ctrl+shift+space` (`ctrl+option+j` on macOS). It works straight away. On Linux
-it changes *Jargon dictation* in GNOME Settings → Keyboard → Custom Shortcuts, so you can
-also change it there.
+want, e.g. `ctrl+shift+space` (`ctrl+option+j` on macOS). It works straight away.
+
+**Gestures:** put `double`, `triple` or `hold` in front of any shortcut, in the menu,
+`config.toml` or `styles.toml`, e.g. `double ctrl+alt+j`. One key combination can then do
+several things: press Ctrl+Alt+J to dictate, double-tap it for a style. A press acts at once
+unless a gesture shares its keys; then Jargon waits up to 0.3 s for another tap
+(`tap_seconds`), or for you to let go (a hold is 0.5 s, `hold_seconds`). Linux has no `hold`:
+GNOME doesn't tell Jargon when keys are let go. On Linux, change shortcuts in Jargon, not in
+GNOME's settings: Jargon rewrites its GNOME shortcuts when it starts. (Shortcuts changed in
+GNOME before gestures are kept: Jargon copies them into its config once.)
 
 ### Building the apps
 
@@ -206,7 +214,8 @@ services.jargon.settings = { output = "clipboard"; };
 The model is pinned by hash in [`nix/models.nix`](nix/models.nix); no `jargon download`
 needed. Bind the shortcut yourself in *Settings → Keyboard → Custom Shortcuts* with the
 command `jargon toggle` (and `jargon again` for the latest dictation again, `jargon note`
-for a new note, `jargon toggle --style NAME` for a style).
+for a new note, `jargon toggle --style NAME` for a style). For gestures, bind the keys to
+`jargon key ctrl+alt+j` instead, and set what each gesture does in `config.toml`.
 
 ### Windows
 
@@ -265,10 +274,12 @@ max_record_seconds = 120    # recording stops itself after this
 port = 47811                # local port between `jargon toggle` and the daemon
 input_device = ""           # microphone name; empty = system default
 sounds = true               # start/stop/error beeps
-hotkey = "<ctrl>+<alt>+j"   # Windows/macOS (<alt> is Option); Linux uses a GNOME shortcut
+hotkey = "ctrl+alt+j"       # Option on macOS; or a gesture, e.g. "double ctrl+alt+j"
 history = false             # keep the last 10 dictations in memory, under Recent
-history_hotkey = "<ctrl>+<alt>+h"  # the latest dictation again; Linux: `jargon again`
-note_hotkey = "<ctrl>+<alt>+n"     # dictate to a new note; Linux: `jargon note`
+history_hotkey = "ctrl+alt+h"  # the latest dictation again
+note_hotkey = "ctrl+alt+n"     # dictate to a new note
+tap_seconds = 0.3           # the longest pause between the taps of a double or triple tap
+hold_seconds = 0.5          # how long a hold is (not on Linux)
 notes_folder = ""                  # empty: Documents/Jargon Notes
 faster_rewriter = false            # with both rewriters downloaded, use the faster one
 only_my_voice = false              # silence other voices; set up from the menu first
@@ -331,7 +342,8 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `output.py` | Clipboard and typing |
 | `feedback.py` | Beeps |
 | `ipc.py` | Localhost protocol between `toggle` and the daemon |
-| `hotkey.py` | Global hotkey (Windows, macOS) and the typing permission |
+| `hotkey.py` | Hotkey names and gestures, listening for them (Windows, macOS), the typing permission |
+| `gestures.py` | Tells a press from a double or triple tap or a hold |
 | `hotkey_macos.py` | macOS's own hotkey service |
 | `config.py` | Config file and paths |
 | `settings.py` | The on/off settings every menu shows |
@@ -346,7 +358,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `voice.py` | The optional voice filter: voiceprint, learning, silencing other voices |
 | `downloads.py` | Every model Jargon can download: where from, which files, where to |
 | `idle.py` | Loading a model on first use and unloading it when idle |
-| `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
+| `autosetup.py` | Packaged app's setup (start at login, GNOME shortcuts) |
 | `menu.py` | The menu, described once: its items and what they do |
 | `menubar_macos.py` | Draws it in the macOS menu bar (AppKit) |
 | `tray_windows.py` | Draws it in the Windows system tray (pystray) |

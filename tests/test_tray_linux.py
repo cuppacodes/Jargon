@@ -114,10 +114,9 @@ def test_recent_is_a_submenu(desk):
     assert desk.menu.service.calls == [("copy", "first")]
 
 
-def test_opening_the_menu_reads_the_shortcut_again(desk):
-    desk.menu.keys["hotkey"] = "<cmd>+d"
-    desk.call("AboutToShow", "i", [0])
-    assert desk.prop(2, "label") == "Start dictation (Super+D)"
+def test_opening_the_menu_is_answered(desk):
+    desk.call("AboutToShow", "i", [0])  # GNOME asks before it shows the menu
+    assert desk.prop(2, "label") == "Start dictation (Ctrl+Alt+J)"
 
 
 def test_quit(desk):

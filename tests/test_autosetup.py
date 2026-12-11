@@ -1,13 +1,6 @@
 from jargon import autosetup
 
 
-def test_binding_added_once():
-    path = autosetup.GNOME_PATH
-    assert autosetup.with_binding("@as []", path) == f"['{path}']"
-    assert autosetup.with_binding(f"['/other/', '{path}']", path) is None
-    assert autosetup.with_binding("['/other/']", path) == f"['/other/', '{path}']"
-
-
 def test_autostart_entry_quotes_paths_with_spaces():
     entry = autosetup.autostart_entry("/home/me/My Apps/Jargon.AppImage")
     assert 'Exec="/home/me/My Apps/Jargon.AppImage"' in entry
@@ -37,55 +30,65 @@ def test_launch_respects_start_at_login(monkeypatch):
     asked = []
     monkeypatch.setattr(autosetup, "IS_LINUX", False)
     monkeypatch.setattr(autosetup, "set_start_at_login", asked.append)
-    autosetup.run(5000, start_at_login=False)
+    autosetup.run(start_at_login=False)
     assert asked == [False]
 
 
-def test_style_shortcuts_are_added_and_removed(monkeypatch):
-    from jargon import autosetup
+class FakeGnome:
+    """gsettings, as far as Jargon's shortcuts go."""
 
-    folder = autosetup.GNOME_FOLDER
-    store = {"list": str([f"{folder}jargon/", f"{folder}jargon-style-old/"])}
-    calls = []
+    def __init__(self, monkeypatch, **bindings):
+        self.settings = {}
+        for folder, binding in bindings.items():
+            self.settings[(self.schema(folder.replace("_", "-")), "binding")] = binding
+        self.settings[(autosetup.GNOME_SCHEMA, "custom-keybindings")] = str(
+            [f"{autosetup.GNOME_FOLDER}{f.replace('_', '-')}/" for f in bindings]
+            + [f"{autosetup.GNOME_FOLDER}custom0/"]  # someone else's
+        )
+        from jargon import hotkey
 
-    def gsettings(*args):
-        calls.append(args)
-        if args[:3] == ("get", autosetup.GNOME_SCHEMA, "custom-keybindings"):
-            return store["list"]
-        if args[:3] == ("set", autosetup.GNOME_SCHEMA, "custom-keybindings"):
-            store["list"] = args[3]
-        return ""
+        monkeypatch.setattr(autosetup, "IS_LINUX", True)
+        monkeypatch.setitem(hotkey.NAMES, "<alt>", "Alt")  # as on Linux
+        monkeypatch.setitem(hotkey.NAMES, "<cmd>", "Super")
+        monkeypatch.setattr(autosetup.shutil, "which", lambda name: "/usr/bin/gsettings")
+        monkeypatch.setattr(autosetup, "_gsettings", self)
 
-    monkeypatch.setattr(autosetup, "IS_LINUX", True)
-    monkeypatch.setattr(autosetup.shutil, "which", lambda name: "/usr/bin/gsettings")
-    monkeypatch.setattr(autosetup, "_gsettings", gsettings)
-    autosetup.set_style_shortcuts(47811, {"<ctrl>+<alt>+e": "email"})
-    assert store["list"] == str([f"{folder}jargon/", f"{folder}jargon-style-email/"])
-    email = f"{autosetup.GNOME_SCHEMA}.custom-keybinding:{folder}jargon-style-email/"
-    assert ("set", email, "binding", "<Control><Alt>e") in calls
-    assert ("set", email, "command", autosetup.toggle_command(47811, "style email")) in calls
-    old = f"{autosetup.GNOME_SCHEMA}.custom-keybinding:{folder}jargon-style-old/"
-    assert ("reset-recursively", old) in calls
+    @staticmethod
+    def schema(folder):
+        return f"{autosetup.GNOME_SCHEMA}.custom-keybinding:{autosetup.GNOME_FOLDER}{folder}/"
 
-
-def test_gnome_gets_a_shortcut_for_each_command(monkeypatch):
-    settings = {}
-
-    def gsettings(action, schema, key=None, value=None):
+    def __call__(self, action, schema, key=None, value=None):
         if action == "set":
-            settings[(schema, key)] = value
-        return settings.get((schema, key), "@as []" if key == "custom-keybindings" else "")
+            self.settings[(schema, key)] = value
+        elif action == "reset-recursively":
+            self.settings = {k: v for k, v in self.settings.items() if k[0] != schema}
+        return self.settings.get((schema, key), "")
 
-    monkeypatch.setattr(autosetup.shutil, "which", lambda name: "/usr/bin/gsettings")
-    monkeypatch.setattr(autosetup, "_gsettings", gsettings)
-    again = f"{autosetup.GNOME_SCHEMA}.custom-keybinding:{autosetup.GNOME_FOLDER}jargon-again/"
-    settings[(again, "binding")] = "<Super>a"  # changed by the user: kept
-    autosetup._setup_gnome_shortcut(5000)
-    bindings = {s.split(":")[1]: v for (s, k), v in settings.items() if k == "binding"}
-    commands = {s.split(":")[1]: v for (s, k), v in settings.items() if k == "command"}
-    assert bindings == {
-        f"{autosetup.GNOME_FOLDER}jargon/": "<Control><Alt>j",
-        f"{autosetup.GNOME_FOLDER}jargon-again/": "<Super>a",
-        f"{autosetup.GNOME_FOLDER}jargon-note/": "<Control><Alt>n",
-    }
-    assert all("/dev/tcp/127.0.0.1/5000" in c for c in commands.values()) and len(commands) == 3
+    def folders(self):
+        paths = eval(self.settings[(autosetup.GNOME_SCHEMA, "custom-keybindings")])
+        return [p.removeprefix(autosetup.GNOME_FOLDER).strip("/") for p in paths]
+
+
+def test_each_key_combination_gets_one_shortcut(monkeypatch):
+    gnome = FakeGnome(monkeypatch, jargon="<Control><Alt>j", jargon_style_email="<Super>e")
+    autosetup.set_shortcuts(5000, ["<ctrl>+<alt>+j", "<ctrl>+<shift>+<space>"])
+    assert gnome.folders() == ["custom0", "jargon-key-ctrl-alt-j", "jargon-key-ctrl-shift-space"]
+    space = gnome.schema("jargon-key-ctrl-shift-space")
+    assert gnome.settings[(space, "binding")] == "<Control><Shift>space"
+    assert gnome.settings[(space, "command")] == autosetup.toggle_command(
+        5000, "key ctrl+shift+space"
+    )
+    assert (gnome.schema("jargon"), "binding") not in gnome.settings  # the old ones are gone
+
+
+def test_shortcuts_changed_in_gnome_are_kept_once(monkeypatch, tmp_path):
+    from jargon import config as cfg
+
+    gnome = FakeGnome(monkeypatch, jargon="<Super>d", jargon_again="<Control><Alt>h")
+    saved = []
+    monkeypatch.setattr(autosetup, "save", saved.append)
+    config = autosetup.import_gnome_shortcuts(cfg.Config())
+    assert config.hotkey == "<cmd>+d" and saved == [{"hotkey": "<cmd>+d"}]  # again: the default
+    autosetup.set_shortcuts(5000, ["<cmd>+d"])
+    assert autosetup.import_gnome_shortcuts(cfg.Config()) == cfg.Config()
+    assert "jargon" not in gnome.folders()

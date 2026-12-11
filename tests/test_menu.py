@@ -147,22 +147,12 @@ def test_a_shortcut_the_system_refuses_is_reported():
     menu = make_menu()
 
     def refuse(hotkey):
-        raise RuntimeError("GNOME said no")
+        raise RuntimeError("macOS said no")
 
     menu._change_hotkey = refuse
     menu.screen.answers = ["ctrl+shift+k"]
     find(menu, "Change shortcut…").run()
-    assert menu.screen.told == ["GNOME said no"] and menu.view().shortcut == KEYS
-
-
-def test_a_shortcut_changed_elsewhere_shows_when_the_menu_opens():
-    menu = make_menu()
-    menu.keys["hotkey"] = "<cmd>+d"
-    assert menu.view().shortcut == KEYS  # not read until the menu opens
-    menu.reread_hotkey()
-    assert menu.view().shortcut == describe("<cmd>+d") and menu.screen.redraws == 1
-    menu.reread_hotkey()
-    assert menu.screen.redraws == 1
+    assert menu.screen.told == ["macOS said no"] and menu.view().shortcut == KEYS
 
 
 def test_no_shortcut():

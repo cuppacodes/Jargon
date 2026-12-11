@@ -78,12 +78,12 @@ class Menu:
         change_hotkey: Callable[[str], None],
         screen: Callable[[Menu], Screen],
     ) -> None:
-        """hotkey: reads the dictate shortcut, e.g. '<ctrl>+<alt>+j' (on Linux, from GNOME).
+        """hotkey: reads the dictate shortcut, e.g. '<ctrl>+<alt>+j' or 'double <ctrl>+<alt>+j'.
 
         change_hotkey: sets a new one; raises if it can't be used.
         """
         self._service, self._settings = service, settings
-        self._read_hotkey, self._change_hotkey = hotkey, change_hotkey
+        self._change_hotkey = change_hotkey
         self._hotkey = hotkey()
         self._state, self._style, self._result = State.IDLE, "", ""
         self._recent: list = []
@@ -244,10 +244,3 @@ class Menu:
             return
         self._hotkey = hotkey
         self.screen.redraw()
-
-    def reread_hotkey(self) -> None:
-        """The shortcut may have been changed outside Jargon (in GNOME's settings)."""
-        hotkey = self._read_hotkey()
-        if hotkey != self._hotkey:
-            self._hotkey = hotkey
-            self.screen.redraw()

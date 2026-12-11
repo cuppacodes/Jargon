@@ -23,6 +23,10 @@ def main(argv: list[str] | None = None) -> None:
     for command in COMMANDS:  # sent to the running app
         commands.add_parser(command.name, help=command.help)
     commands.choices["toggle"].add_argument("--style", help="a style from styles.toml (e.g. email)")
+    key = commands.add_parser(
+        "key", help="a press of Jargon's hotkey, for a desktop shortcut (tells taps apart)"
+    )
+    key.add_argument("keys", help="the key combination, e.g. ctrl+alt+j")
     commands.add_parser("status", help="show whether the daemon is idle, recording or busy")
     transcribe = commands.add_parser("transcribe", help="transcribe a WAV file (to check a setup)")
     transcribe.add_argument("file", help="path to a .wav file")
@@ -48,6 +52,7 @@ def main(argv: list[str] | None = None) -> None:
         "app": run_app,
         **{command.name: send for command in COMMANDS},
         "status": status,
+        "key": press_key,
         "download": fetch,
         "transcribe": transcribe_file,
     }
@@ -86,7 +91,8 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     from jargon.menu import Menu
     from jargon.settings import Settings
 
-    autosetup.run(config.port, config.start_at_login)
+    autosetup.run(config.start_at_login)
+    config = autosetup.import_gnome_shortcuts(config)
     import threading
 
     try:
@@ -95,9 +101,9 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
         if cfg.IS_LINUX:
             from jargon.hotkey import describe
             from jargon.notify_linux import announce
+            from jargon.service import hotkey_setting
 
-            shortcut = autosetup.gnome_shortcut()
-            announce(describe(shortcut) if shortcut else "", already_running=True)
+            announce(describe(hotkey_setting(config, "hotkey")), already_running=True)
         raise
 
     settings = Settings(config, service.apply, autosetup.set_start_at_login)
@@ -107,16 +113,13 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
         service.bind_hotkeys(settings.config.types)
         cfg.save({"hotkey": hotkey})
 
-    hotkey, change = (lambda: service.hotkeys["toggle"]), change_hotkey
     if cfg.IS_MACOS:
         from jargon.menubar_macos import MenuBar as Screen
-    elif cfg.IS_LINUX:  # the shortcut is GNOME's, and may be changed there
+    elif cfg.IS_LINUX:
         from jargon.tray_linux import Tray as Screen
-
-        hotkey, change = autosetup.gnome_shortcut, autosetup.set_gnome_shortcut
     else:
         from jargon.tray_windows import Tray as Screen
-    menu = Menu(service, settings, hotkey, change, Screen)
+    menu = Menu(service, settings, lambda: service.hotkeys["toggle"], change_hotkey, Screen)
     if cfg.IS_LINUX:
         from jargon.notify_linux import announce
 
@@ -139,6 +142,19 @@ def send(config: cfg.Config, args: argparse.Namespace) -> None:
     if name and not NAME.fullmatch(name):
         sys.exit(f"jargon: '{name}' is not a style name (a-z, 0-9, - and _, up to 20)")
     _send(config, style(name) if name else args.command)
+
+
+def press_key(config: cfg.Config, args: argparse.Namespace) -> None:
+    from jargon.hotkey import friendly, parse, split
+
+    try:
+        keys = parse(args.keys)
+    except ValueError as e:
+        sys.exit(f"jargon: {e}")
+    if split(keys)[0]:
+        sys.exit("jargon: give the keys alone; Jargon counts the taps itself")
+    keys = friendly(keys)
+    print(_send(config, f"key {keys}"))
 
 
 def status(config: cfg.Config, _args: argparse.Namespace) -> None:

@@ -61,12 +61,19 @@ def test_styles_and_hotkeys(tmp_path):
         [bullets]
         hotkey = "<ctrl>+<alt>+b"
         bullets = true
+
+        [formal]
+        hotkey = "double ctrl+alt+j"
         """
     )
     loaded = load(path, taken=("<ctrl>+<alt>+j",))
     assert loaded.problem == ""
     assert loaded.get(DEFAULT).remove_fillers and loaded.get(DEFAULT).instruction
-    assert loaded.hotkeys() == {"<ctrl>+<alt>+e": "email", "<ctrl>+<alt>+b": "bullets"}
+    assert loaded.hotkeys() == {
+        "<ctrl>+<alt>+e": "email",
+        "<ctrl>+<alt>+b": "bullets",
+        "double <ctrl>+<alt>+j": "formal",  # the dictate keys, tapped twice
+    }
     assert loaded.get("gone") == loaded.get(DEFAULT)  # a style removed since: the default
 
 
