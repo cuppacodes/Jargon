@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- macOS login agent. install-macos.sh replaces JARGON_BIN with the real path. -->
+<!-- Runs `jargon daemon`. install-macos.sh replaces JARGON_BIN with the real path, and puts
+     this in LaunchAgents (so it starts at login) only with --start-at-login. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>

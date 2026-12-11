@@ -28,6 +28,12 @@ in
       description = "Directory of pinned speech models (JARGON_MODELS_DIR).";
     };
 
+    startAtLogin = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Start `jargon daemon` when you log in. Otherwise: systemctl --user start jargon.";
+    };
+
     settings = lib.mkOption {
       inherit (toml) type;
       default = { };
@@ -57,7 +63,7 @@ in
         Environment = [ "JARGON_MODELS_DIR=${cfg.models}" ];
         Restart = "on-failure";
       };
-      Install.WantedBy = [ "graphical-session.target" ];
+      Install = lib.mkIf cfg.startAtLogin { WantedBy = [ "graphical-session.target" ]; };
     };
   };
 }

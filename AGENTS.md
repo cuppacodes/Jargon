@@ -38,8 +38,12 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **Phrase mode is optional and needs typing.** It's off by default (`phrase_mode`). The menu
   item "Type as I pause (may be less accurate)" is greyed out, and has no effect, unless "Type
   for me" is on. Keep the warning.
-- **Start at login is a setting.** It's on by default (`start_at_login`). The packaged app
-  applies it on every launch, so it also repairs itself when the app is moved.
+- **Start at login is opt-in, everywhere.** The app's setting (`start_at_login`) is off until
+  ticked, and it applies it on every launch, so it also repairs itself when the app is moved
+  (and removes a login entry left from when it was on by default). The Windows installer
+  writes no Run value; it only removes the app's on uninstall. The command-line installers
+  start the daemon now, and at login only with `--start-at-login` (`-StartAtLogin` on
+  Windows, `services.jargon.startAtLogin` on NixOS); run again without it to undo.
 - **Runtime model.** A daemon on TCP 127.0.0.1:47811. The model unloads after 10 idle
   minutes and recordings are capped at 2 minutes. No network access at runtime; only
   `jargon download` fetches.

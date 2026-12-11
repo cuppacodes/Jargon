@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Install Jargon on Ubuntu (GNOME): system libraries, the app, the model,
-# a login service, and a Ctrl+Alt+J keyboard shortcut.
+# Install Jargon on Ubuntu (GNOME): system libraries, the app, the model, a systemd user
+# service, and a Ctrl+Alt+J keyboard shortcut. The service starts at login only with
+# --start-at-login; run again without it to stop that.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,11 +22,17 @@ uv tool install --force "$repo"
 echo "==> Downloading the speech model"
 jargon download
 
-echo "==> Starting jargon at login"
 mkdir -p ~/.config/systemd/user
 cp "$repo/packaging/jargon.service" ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now jargon.service
+if [[ "${1:-}" == "--start-at-login" ]]; then
+    echo "==> Starting jargon now and at login"
+    systemctl --user enable jargon.service
+else
+    echo "==> Starting jargon now (not at login: add --start-at-login for that)"
+    systemctl --user disable jargon.service 2>/dev/null || true
+fi
+systemctl --user restart jargon.service
 
 echo "==> Adding GNOME shortcut $shortcut"
 schema=org.gnome.settings-daemon.plugins.media-keys

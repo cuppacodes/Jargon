@@ -33,7 +33,7 @@ def test_every_item_is_drawn(menu):
     quit_item = entries[-1]
     assert quit_item.keyEquivalent() == "q"
     start_at_login = next(e for e in entries if e.title() == "Start at login")
-    assert start_at_login.state() == 1
+    assert start_at_login.state() == 0  # off until ticked
 
 
 def test_choosing_runs_the_item(menu):

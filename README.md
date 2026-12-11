@@ -18,8 +18,10 @@ shortcut ──► jargon toggle ──TCP 127.0.0.1──► jargon daemon
                                                 (Parakeet)    (clipboard / typing)
 ```
 
-- `jargon daemon` runs in the background, started at login. It loads the model while you
-  speak and unloads it after 10 idle minutes.
+- `jargon daemon` runs in the background (the app runs it inside itself). Neither starts at
+  login unless you ask: tick **Start at login** in the app's menu, or install from source
+  with `--start-at-login`. It loads the model while you speak and unloads it after 10 idle
+  minutes.
 - On **Linux**, a GNOME keyboard shortcut runs `jargon toggle`. On **Windows** and **macOS**,
   the daemon listens for the hotkey itself.
 - The daemon never touches the network. Models are fetched only by `jargon download`.
@@ -70,7 +72,7 @@ from the next dictation.
 | **Type for me** | off | Types the text where your cursor is instead of copying it. macOS needs an extra permission for this (below); Linux needs [ydotool](#typing-directly-on-linux-optional). Without them, text is still copied. |
 | **Type as I pause** | off | Types each phrase when you pause; [may be less accurate](#phrase-by-phrase-optional). Greyed out unless **Type for me** is on. |
 | **Keep recent dictations** | off | Keeps your last 10 dictations in memory (never on disk) under **Recent** in the menu; choosing one copies it. **Ctrl+Alt+H** (**Ctrl+Option+H** on macOS) delivers the latest again, the way a new dictation would be. Turning it off forgets them. |
-| **Start at login** | on | Opens Jargon when you log in to your computer. |
+| **Start at login** | off | Opens Jargon when you log in to your computer. |
 
 **macOS permissions.** macOS asks for the **microphone** the first time you dictate. The
 shortcut needs no permission. **Type for me** needs one more, which you add by hand: in
@@ -185,7 +187,8 @@ git clone <this repo> && cd jargon
 ```
 
 This installs PortAudio and wl-clipboard, installs Jargon with uv, downloads the model,
-enables a systemd user service and binds **Ctrl+Alt+J** in GNOME.
+starts a systemd user service and binds **Ctrl+Alt+J** in GNOME. To also start it at login,
+run `./packaging/install-ubuntu.sh --start-at-login`; run it again without that to stop.
 
 ### NixOS (Home Manager)
 
@@ -196,6 +199,7 @@ jargon.url = "git+ssh://git@github.com/<you>/jargon";
 # home-manager configuration
 imports = [ inputs.jargon.homeManagerModules.default ];
 services.jargon.enable = true;
+services.jargon.startAtLogin = true;  # optional; otherwise `systemctl --user start jargon`
 services.jargon.settings = { output = "clipboard"; };
 ```
 
@@ -211,8 +215,9 @@ git clone <this repo>; cd jargon
 powershell -ExecutionPolicy Bypass -File packaging\install-windows.ps1
 ```
 
-This installs Jargon with uv, downloads the model and adds a Startup-folder shortcut.
-The hotkey is **Ctrl+Alt+J**.
+This installs Jargon with uv, downloads the model and starts it. Add `-StartAtLogin` for a
+Startup-folder shortcut too; run it again without that to remove it. The hotkey is
+**Ctrl+Alt+J**.
 
 ### macOS
 
@@ -221,8 +226,9 @@ git clone <this repo> && cd jargon
 ./packaging/install-macos.sh
 ```
 
-This installs Jargon with uv, downloads the model and adds a login agent. The hotkey is
-**Ctrl+Option+J**.
+This installs Jargon with uv, downloads the model and starts it. To also start it at
+login, run `./packaging/install-macos.sh --start-at-login`; run it again without that to
+stop. The hotkey is **Ctrl+Option+J**.
 
 **macOS permissions:** macOS asks for **Microphone** access on the first recording, and at
 startup for **Accessibility** if `output = "type"`. Click *Open System Settings* and turn on
@@ -251,7 +257,7 @@ Optional. Create `~/.config/jargon/config.toml` (Linux, macOS) or
 
 ```toml
 phrase_mode = false         # type each phrase when you pause (needs output = "type")
-start_at_login = true       # the click-to-run app only
+start_at_login = false      # the click-to-run app only; ticked in its menu
 threads = 4                 # CPU threads for transcription
 output = "clipboard"        # "clipboard", or "type" to type at the cursor
 idle_unload_minutes = 10    # free the model's RAM after this; 0 = keep it loaded

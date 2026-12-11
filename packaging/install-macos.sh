@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Install Jargon on macOS: the app, the model, and a login agent.
+# Install Jargon on macOS: the app, the model, and an agent that runs `jargon daemon`.
+# The agent starts at login only with --start-at-login; run again without it to stop that.
 # The hotkey is Ctrl+Option+J. macOS must grant permissions; see the end of this script.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 agent=com.jargon.daemon
-plist="$HOME/Library/LaunchAgents/$agent.plist"
+at_login="$HOME/Library/LaunchAgents/$agent.plist"  # macOS loads these at every login
+this_session="$HOME/.local/share/jargon/$agent.plist"  # loaded now, not at the next login
+plist="$this_session"
+[[ "${1:-}" == "--start-at-login" ]] && plist="$at_login"
 
 if ! command -v uv >/dev/null; then
     echo "==> Installing uv"
@@ -20,7 +24,12 @@ bin="$(uv tool dir --bin)/jargon"
 echo "==> Downloading the speech model"
 "$bin" download
 
-echo "==> Starting jargon at login"
+if [[ "$plist" == "$at_login" ]]; then
+    echo "==> Starting jargon now and at login"
+else
+    echo "==> Starting jargon now (not at login: add --start-at-login for that)"
+fi
+rm -f "$at_login" "$this_session"
 mkdir -p "$(dirname "$plist")"
 sed "s|JARGON_BIN|$bin|" "$repo/packaging/$agent.plist" > "$plist"
 # On a re-install, stop the old agent and wait until macOS has fully unloaded it;

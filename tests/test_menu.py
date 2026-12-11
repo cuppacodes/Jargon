@@ -110,7 +110,7 @@ def test_settings_have_checkmarks_and_save():
     def states():
         return [i.checked for i in menu.view().items if i.checked is not None][:4]
 
-    assert states() == [False, False, False, True]
+    assert states() == [False, False, False, False]  # start at login, too, until ticked
     assert not find(menu, "Type as I pause (may be less accurate)").enabled
     find(menu, "Type for me").run()
     assert find(menu, "Type as I pause (may be less accurate)").enabled
@@ -118,12 +118,12 @@ def test_settings_have_checkmarks_and_save():
     for label in ("Type as I pause (may be less accurate)", "Keep recent dictations"):
         find(menu, label).run()
     find(menu, "Start at login").run()
-    assert states() == [True, True, True, False]
+    assert states() == [True, True, True, True]
     assert menu.saved == {
         "output": "type",
         "phrase_mode": True,
         "history": True,
-        "start_at_login": False,
+        "start_at_login": True,
     }
     find(menu, "Type for me").run()  # off again: nothing more to explain
     assert menu.screen.explained == [False]

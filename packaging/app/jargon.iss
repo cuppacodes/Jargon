@@ -32,9 +32,10 @@ Type: filesandordirs; Name: "{app}\_internal"
 Name: "{userprograms}\Jargon"; Filename: "{app}\jargon.exe"
 
 [Registry]
-; Start at login.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; \
-    ValueName: "Jargon"; ValueData: """{app}\jargon.exe"""; Flags: uninsdeletevalue
+; Start at login is off until ticked in Jargon's menu, which writes this value; the uninstaller
+; removes it. ValueType none: nothing is written here.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; \
+    ValueName: "Jargon"; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\jargon.exe"; Description: "Start Jargon"; Flags: nowait postinstall

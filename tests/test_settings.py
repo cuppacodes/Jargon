@@ -17,7 +17,7 @@ def test_defaults(s):
         AUTO_TYPE: False,
         PHRASE_MODE: False,
         HISTORY: False,
-        START_AT_LOGIN: True,
+        START_AT_LOGIN: False,  # only once ticked in the menu
     }
 
 
@@ -53,7 +53,7 @@ def test_phrase_mode_pauses_with_auto_type_and_comes_back(s):
 
 def test_start_at_login(s):
     s.flip(START_AT_LOGIN)
-    assert (s.login, s.saved, s.applied) == ([False], {"start_at_login": False}, [])
+    assert (s.login, s.saved, s.applied) == ([True], {"start_at_login": True}, [])
 
 
 def test_start_at_login_stays_put_if_the_system_refuses(s):
@@ -62,7 +62,7 @@ def test_start_at_login_stays_put_if_the_system_refuses(s):
 
     s.set_start_at_login = refuse
     s.flip(START_AT_LOGIN)
-    assert s.is_on(START_AT_LOGIN)
+    assert not s.is_on(START_AT_LOGIN)
     assert s.saved == {}
 
 
