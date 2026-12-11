@@ -313,16 +313,16 @@ def test_a_faint_piece_is_carried_into_the_next_one():
 
 def test_each_dictation_is_reported_once_whole():
     reported = []
-    h = Harness(on_dictation=reported.append)
+    h = Harness(on_dictation=lambda *dictation: reported.append(dictation))
     h.daemon.toggle()
     h.daemon.toggle()
     h.run_background()
-    assert reported == ["hello world"]
+    assert reported == [("hello world", 2, len(SPEECH) / SAMPLE_RATE)]
 
 
 def test_phrases_are_reported_as_one_dictation():
     reported = []
-    h = phrase_harness(on_dictation=reported.append)
+    h = phrase_harness(on_dictation=lambda text, words, seconds: reported.append(text))
     h.daemon.toggle()
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()

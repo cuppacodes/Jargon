@@ -55,6 +55,7 @@ class Config:
     start_at_login: bool = False  # the packaged app only; ticked in its menu
     hotkey: str = "<ctrl>+<alt>+j"  # dictates; the Linux app makes GNOME shortcuts for these
     history: bool = False  # keep the last 10 dictations in memory, for the Recent menu
+    insights: bool = False  # count words, dictations and seconds per day (never the text)
     faster_rewriter: bool = False  # with both rewriters downloaded, use the faster one
     only_my_voice: bool = False  # silence voices that aren't yours; needs voice.py set up
     history_hotkey: str = "<ctrl>+<alt>+h"  # delivers the latest dictation again

@@ -58,8 +58,8 @@ def service(monkeypatch):
 
 def test_again_delivers_the_latest_dictation(service):
     shown = service.menu.history
-    service._remember("first")
-    service._remember("second")
+    service._remember("first", 2, 1.0)
+    service._remember("second", 2, 1.0)
     assert [text for _, text in shown[-1]] == ["second", "first"]
     assert service._handle("again") == "idle"
     assert service.delivered == ["second"]
@@ -72,10 +72,10 @@ def test_again_with_nothing_kept_plays_the_error_sound(service):
 
 def test_turning_history_off_forgets_and_updates_the_menu(service):
     shown = service.menu.history
-    service._remember("secret")
+    service._remember("secret", 2, 1.0)
     service.apply(Config(history=False))
     assert shown[-1] == [] and service.history.latest() is None
-    service._remember("not kept")
+    service._remember("not kept", 2, 1.0)
     assert service.history.latest() is None
 
 
@@ -665,3 +665,13 @@ def test_a_dictation_that_cannot_start_lets_reading_carry_on(service, monkeypatc
     monkeypatch.setattr(service.daemon, "toggle", lambda job: service.reader.pause())
     service.toggle()
     assert service.reader.calls == ["pause", "resume"]
+
+
+def test_insights_count_only_once_turned_on(service):
+    service._remember("not counted", 2, 1.0)
+    assert service.insights.days() == {}
+    service.apply(Config(history=True, insights=True))
+    service._remember("hello there friend", 3, 1.5)
+    service._remember("again", 1, 0.5)
+    (totals,) = service.insights.days().values()
+    assert (totals.words, totals.dictations, totals.seconds) == (4, 2, 2.0)

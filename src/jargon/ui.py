@@ -43,6 +43,12 @@ SAVE, CANCEL = "Save", "Cancel"
 REJECTED = "That shortcut didn't work"
 RUNNING = "Jargon is running"
 RECENT = "Recent"
+INSIGHTS = "Insights"
+SHOW_INSIGHTS = "Show insights…"
+RESET_INSIGHTS = "Reset insights…"
+RESET_INSIGHTS_TEXT = (
+    "Delete the counts of your words, dictations and speaking time? This can't be undone."
+)
 EDIT_VOCABULARY = "Edit vocabulary…"
 EDIT_STYLES = "Edit styles…"
 CUSTOM_INSTRUCTIONS = "Custom instructions…"  # the default style, in the same file

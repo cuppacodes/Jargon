@@ -1,4 +1,5 @@
-"""Opening the user's own files (vocabulary, styles, notes) in their default editor."""
+"""Opening the user's own files (vocabulary, styles, notes) in their default editor, and the
+insights page in the browser."""
 
 from __future__ import annotations
 
@@ -21,15 +22,17 @@ def edit(path: Path, example: str) -> None:
 
 
 def show(path: Path) -> None:
-    """Open a file in the default editor, or a folder in the file manager."""
+    """Open a file in the default editor, a folder in the file manager, or a page in the
+    browser."""
     try:
         if IS_MACOS:
-            subprocess.Popen(["open", *([] if path.is_dir() else ["-t"]), str(path)])
+            in_editor = not path.is_dir() and path.suffix != ".html"
+            subprocess.Popen(["open", *(["-t"] if in_editor else []), str(path)])
         elif IS_LINUX:
             from jargon.notify_linux import system_env
 
             subprocess.Popen(["xdg-open", str(path)], env=system_env(), start_new_session=True)
-        elif path.is_dir() or path.suffix in (".txt", ".md"):
+        elif path.is_dir() or path.suffix in (".txt", ".md", ".html"):
             os.startfile(path)  # type: ignore[attr-defined]  # Windows only
         else:  # .toml has no program of its own on Windows
             subprocess.Popen(["notepad.exe", str(path)])

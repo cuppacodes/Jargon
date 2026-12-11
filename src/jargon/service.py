@@ -80,6 +80,7 @@ class Service:
         from jargon.daemon import Daemon, Plan
         from jargon.feedback import Feedback
         from jargon.history import History
+        from jargon.insights import Insights
         from jargon.reader import Reader
         from jargon.rewriter import Rewriter
         from jargon.speaker import Speaker
@@ -98,6 +99,7 @@ class Service:
         self.gestures = Gestures({}, self.run)
         self.notes_folder = config.notes_folder
         self.history = History(config.history)
+        self.insights, self.counting = Insights(), config.insights
         idle = config.idle_unload_minutes * 60  # each model unloads this long after its last use
         self.rewriter = Rewriter(config.threads, idle)
         self.translator = Translator(idle)
@@ -146,6 +148,7 @@ class Service:
         self.only_my_voice = config.only_my_voice
         self.faster_rewriter = config.faster_rewriter
         self.read_voice, self.read_speed = config.read_voice, config.read_speed
+        self.counting = config.insights
         if config.history != self.history.on:
             self.history.turn(config.history)
             self.menu.show_history(self.history.entries())
@@ -427,7 +430,18 @@ class Service:
         where.mkdir(parents=True, exist_ok=True)
         editing.show(where)
 
-    def _remember(self, text: str) -> None:
+    def show_insights(self) -> None:
+        self.insights.show()
+
+    def reset_insights(self) -> None:
+        self.insights.reset()
+
+    def _remember(self, text: str, words: int, seconds: float) -> None:
+        if self.counting:
+            try:
+                self.insights.add(words, seconds)
+            except OSError:
+                log.exception("Could not save insights")
         if self.history.on:
             self.history.add(text)
             self.menu.show_history(self.history.entries())

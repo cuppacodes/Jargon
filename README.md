@@ -74,6 +74,7 @@ from the next dictation.
 | **Type as I pause** | off | Types each phrase when you pause; [may be less accurate](#phrase-by-phrase-optional). Greyed out unless **Type for me** is on. |
 | **Keep recent dictations** | off | Keeps your last 10 dictations in memory (never on disk) under **Recent** in the menu; choosing one copies it. **Ctrl+Alt+H** (**Ctrl+Option+H** on macOS) delivers the latest again, the way a new dictation would be. Turning it off forgets them. |
 | **Start at login** | off | Opens Jargon when you log in to your computer. |
+| **Insights → Keep insights** | off | Counts the words you speak, your dictations and the time spent speaking, per day; never the text. **Show insights…** opens a page in your browser: today, the last 7 days and all time, words per minute (pauses included), time saved against typing at 40 words per minute, and a chart of words per day. **Reset insights…** deletes the counts. They are kept in `insights.json` in Jargon's data folder. |
 
 **macOS permissions.** macOS asks for the **microphone** the first time you dictate. The
 shortcut needs no permission. **Type for me** needs one more, which you add by hand: in
@@ -299,6 +300,7 @@ input_device = ""           # microphone name; empty = system default
 sounds = true               # start/stop/error beeps
 hotkey = "ctrl+alt+j"       # Option on macOS; or a gesture, e.g. "double ctrl+alt+j"
 history = false             # keep the last 10 dictations in memory, under Recent
+insights = false            # count words, dictations and speaking time per day (no text)
 history_hotkey = "ctrl+alt+h"  # the latest dictation again
 note_hotkey = "ctrl+alt+n"     # dictate to a new note
 tap_seconds = 0.3           # the longest pause between the taps of a double or triple tap
@@ -374,6 +376,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `config.py` | Config file and paths |
 | `settings.py` | The on/off settings every menu shows |
 | `history.py` | Recent dictations, in memory only |
+| `insights.py` | Counts per day (no text) and the insights page |
 | `pipeline.py` | What happens to the text before it is delivered |
 | `vocabulary.py` | Your own words, fixed after transcription |
 | `editing.py` | Opens your files (vocabulary, styles, notes) in your editor |

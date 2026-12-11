@@ -24,6 +24,7 @@ def test_the_menu_in_order():
         "Start at login",
         "Voice filter",
         "Read aloud",
+        "Insights",
         "Custom instructions…",
         "Edit styles…",
         "Edit vocabulary…",
@@ -310,3 +311,18 @@ def test_read_aloud_reads_and_chooses_its_voice(tmp_path):
     assert read_aloud(menu)[2].checked and read_aloud(menu)[6].checked
     menu.service.reader.reading = True
     assert read_aloud(menu)[0].label.startswith("Stop reading")
+
+
+def test_insights_are_off_until_ticked_and_reset_asks_first():
+    menu = make_menu()
+    keep, show, reset = find(menu, ui.INSIGHTS).children
+    assert keep.label == "Keep insights" and not keep.checked and not show.enabled
+    keep.run()
+    keep, show, _ = find(menu, ui.INSIGHTS).children
+    assert keep.checked and show.enabled and menu.saved == {"insights": True}
+    show.run()
+    menu.screen.confirm = lambda title, text, yes: False
+    reset.run()
+    menu.screen.confirm = lambda title, text, yes: True
+    reset.run()
+    assert menu.service.calls == ["insights", "reset insights"]

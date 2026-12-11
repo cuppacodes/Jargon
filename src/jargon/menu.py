@@ -15,6 +15,7 @@ from jargon.output import Delivered
 from jargon.settings import (
     AUTO_TYPE,
     FASTER_REWRITER,
+    INSIGHTS,
     KEYS,
     LABELS,
     ONLY_MY_VOICE,
@@ -162,6 +163,7 @@ class Menu:
             ),
             Item(ui.VOICE_FILTER, children=self._voice_filter()),
             Item(ui.READ_ALOUD, children=self._read_aloud()),
+            Item(ui.INSIGHTS, children=self._insights()),
             LINE,
             Item(ui.CUSTOM_INSTRUCTIONS, service.edit_styles),
             Item(ui.EDIT_STYLES, service.edit_styles),
@@ -184,6 +186,18 @@ class Menu:
             Item(ui.QUIT, lambda: self.screen.quit(), key="q"),
         )
         return View(self._state, status, shortcut, settings.config.types, items)
+
+    def _insights(self) -> tuple[Item, ...]:
+        on = self._settings.is_on(INSIGHTS)
+        return (
+            Item(LABELS[INSIGHTS], lambda: self.flip(INSIGHTS), checked=on),
+            Item(ui.SHOW_INSIGHTS, self._service.show_insights, enabled=on),
+            Item(ui.RESET_INSIGHTS, self.reset_insights),
+        )
+
+    def reset_insights(self) -> None:
+        if self.screen.confirm(ui.RESET_INSIGHTS.rstrip("…"), ui.RESET_INSIGHTS_TEXT, "Delete"):
+            self._service.reset_insights()
 
     def _voice_filter(self) -> tuple[Item, ...]:
         installed, voiceprint = downloads.VOICE.installed(), voice.load()

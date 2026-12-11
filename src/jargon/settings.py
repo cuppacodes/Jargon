@@ -17,6 +17,7 @@ AUTO_TYPE, PHRASE_MODE, HISTORY, START_AT_LOGIN = KEYS = (
     "start_at_login",
 )
 ONLY_MY_VOICE = "only_my_voice"  # in the Voice filter submenu, not with the others
+INSIGHTS = "insights"  # in the Insights submenu
 FASTER_REWRITER = "faster_rewriter"  # with the rewriters' download items
 READ_VOICE, READ_SPEED = "read_voice", "read_speed"  # chosen in the Read aloud submenu
 LABELS = {
@@ -25,6 +26,7 @@ LABELS = {
     AUTO_TYPE: "Type for me",
     PHRASE_MODE: "Type as I pause (may be less accurate)",
     HISTORY: "Keep recent dictations",
+    INSIGHTS: "Keep insights",
     START_AT_LOGIN: "Start at login",
 }
 
@@ -42,6 +44,7 @@ class Settings:
             AUTO_TYPE: config.types,
             PHRASE_MODE: config.types_phrases,
             HISTORY: config.history,
+            INSIGHTS: config.insights,
             START_AT_LOGIN: config.start_at_login,
             ONLY_MY_VOICE: config.only_my_voice,
             FASTER_REWRITER: config.faster_rewriter,

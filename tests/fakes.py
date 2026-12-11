@@ -36,6 +36,12 @@ class FakeService:
     def open_notes(self):
         self.calls.append("notes")
 
+    def show_insights(self):
+        self.calls.append("insights")
+
+    def reset_insights(self):
+        self.calls.append("reset insights")
+
     def model_item(self, key):
         model = downloads.ALL[key]
         return ui.model_item(model.name, model.size, self.status[key])

@@ -130,6 +130,10 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **History stays in memory.** "Keep recent dictations" is off by default and keeps 10 in a
   deque, never on disk. Choosing one from Recent copies it; the history hotkey (and `jargon
   again`) delivers the latest through the current output.
+- **Insights are numbers only.** Off until "Keep insights" is ticked. Each day keeps words spoken
+  (counted before any rewriting), dictations and seconds recorded, in `insights.json` in the data
+  folder; never the text. "Show insights…" writes a static HTML page next to it and opens it in
+  the browser (`editing.show`). Words per minute includes pauses; time saved is against 40 wpm.
 - **Vocabulary is fixed after transcription.** Parakeet's decoding is untouched. Pairs are
   exact; listed words also catch near misses, but only when spelling (difflib ≥ 0.85, or 0.8
   if the sound is very close) and the consonant skeleton both match, never for common English

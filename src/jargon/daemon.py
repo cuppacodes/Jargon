@@ -15,7 +15,7 @@ import numpy as np
 
 from jargon.output import Delivered, Output
 from jargon.pipeline import Steps
-from jargon.trim import find_phrase_end, prepare
+from jargon.trim import SAMPLE_RATE, find_phrase_end, prepare
 
 log = logging.getLogger(__name__)
 
@@ -89,12 +89,13 @@ class Daemon:
         max_record_seconds: float = 120,
         run_in_background: Callable[[Callable[[], None]], None] = _in_thread,
         on_state_change: Callable[[State, Job], None] = lambda state, job: None,
-        on_dictation: Callable[[str], None] = lambda text: None,
+        on_dictation: Callable[[str, int, float], None] = lambda text, words, seconds: None,
     ) -> None:
         """plan_for: how a recording's text is handled, asked when it starts (so settings and
         files changed meanwhile apply from the next one).
 
-        on_dictation: called with the whole text of each dictation, once it is delivered.
+        on_dictation: called once each dictation is delivered, with its whole text, the number
+        of words spoken (before any rewriting) and the seconds recorded.
         """
         self._recorder = recorder
         self._transcriber = transcriber
@@ -208,6 +209,7 @@ class Daemon:
         """Transcribe queued audio in order until the end-of-dictation marker."""
         output, by_phrase, steps, hear = plan.deliver, plan.by_phrase, plan.steps, plan.hear
         texts: list[str] = []
+        samples = 0  # recorded, for insights
         failed = False
         held = np.zeros(0, dtype=np.float32)  # audio too faint to be sure of, so far
         while True:
@@ -215,6 +217,7 @@ class Daemon:
             last = segment is None
             if last and held.size == 0:
                 break
+            samples += 0 if last else segment.size
             try:
                 audio = held if last else np.concatenate([held, segment])
                 speech = prepare(audio, last)
@@ -232,6 +235,7 @@ class Daemon:
                 failed = True
             if last:
                 break
+        words = len(" ".join(texts).split())
         if texts and steps.at_end:
             with self._lock:
                 self._set_state(State.REWRITING)
@@ -244,7 +248,7 @@ class Daemon:
             if texts and not by_phrase:
                 output(" ".join(texts))
             if texts:
-                self._on_dictation(" ".join(texts))
+                self._on_dictation(" ".join(texts), words, samples / SAMPLE_RATE)
             if failed or not texts:
                 if not texts:
                     log.info("Nothing heard")
