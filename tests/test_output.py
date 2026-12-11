@@ -1,11 +1,12 @@
 import pytest
 
 from jargon import output
+from jargon.output import Delivered
 
 
 def test_type_mode_appends_space(monkeypatch):
     typed = []
-    monkeypatch.setattr(output, "type_text", lambda text: typed.append(text) or "typed")
+    monkeypatch.setattr(output, "type_text", lambda text: typed.append(text) or Delivered.TYPED)
     assert output.make_output("type")("hello") == "typed"
     assert typed == ["hello "]
 

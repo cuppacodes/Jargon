@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 from jargon import downloads, ui
 from jargon.daemon import State
 from jargon.hotkey import describe, friendly, parse
+from jargon.output import Delivered
 from jargon.settings import AUTO_TYPE, KEYS, LABELS, Settings
 
 if TYPE_CHECKING:
@@ -96,7 +97,7 @@ class Menu:
             self._result = ""
         self.screen.redraw()
 
-    def show_result(self, how: str) -> None:
+    def show_result(self, how: Delivered | str) -> None:
         self._result = ui.result(how)
         self.screen.redraw()
 

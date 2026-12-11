@@ -13,7 +13,7 @@ from typing import Protocol
 
 import numpy as np
 
-from jargon.output import Output
+from jargon.output import Delivered, Output
 from jargon.pipeline import Steps
 from jargon.trim import find_phrase_end, prepare
 
@@ -57,7 +57,7 @@ NORMAL, NOTE = Job(), Job(note=True)
 class Plan:
     """How a recording's text is handled, made for its Job when it starts.
 
-    deliver: puts the text where it goes; returns how ("typed", "copied" or "note").
+    deliver: puts the text where it goes, and says where.
     by_phrase: deliver each phrase when the speaker pauses, not the whole text at the end.
     """
 
@@ -221,7 +221,7 @@ class Daemon:
                 text = steps.each_piece(text) if text else text
                 if text:
                     texts.append(text)
-                    if by_phrase and output(text) == "copied":
+                    if by_phrase and output(text) is Delivered.COPIED:
                         # Typing isn't possible: copy everything at the end instead, as each
                         # phrase would replace the one before it on the clipboard.
                         by_phrase = False

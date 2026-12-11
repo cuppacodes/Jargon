@@ -7,6 +7,7 @@ from fakes import FakeScreen, find, labels, make_menu
 from jargon import ui
 from jargon.daemon import State
 from jargon.hotkey import describe, friendly
+from jargon.output import Delivered
 
 KEYS = describe("<ctrl>+<alt>+j")
 
@@ -52,9 +53,9 @@ def test_the_menu_follows_the_dictation():
     assert toggle().label == f"Stop dictation ({KEYS})" and toggle().enabled
     menu.show(State.TRANSCRIBING, "email")
     assert not toggle().enabled
-    menu.show_result("copied")
+    menu.show_result(Delivered.COPIED)
     menu.show(State.IDLE, "email")
-    assert menu.view().status == ui.RESULTS["copied"]
+    assert menu.view().status == ui.RESULTS[Delivered.COPIED]
     menu.show(State.RECORDING, "default")  # a new recording clears the last result
     assert menu.view().status.startswith("Recording…")
     assert menu.screen.redraws == 5

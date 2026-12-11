@@ -6,12 +6,22 @@ import logging
 import shutil
 import subprocess
 from collections.abc import Callable
+from enum import StrEnum
 from functools import cache
 
 from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
 from jargon.hotkey import may_type
 
-Output = Callable[[str], str]  # delivers text, returns how: "typed" or "copied"
+
+class Delivered(StrEnum):
+    """Where a dictation went."""
+
+    TYPED = "typed"
+    COPIED = "copied"  # also when typing was asked for but isn't possible
+    NOTE = "note"
+
+
+Output = Callable[[str], Delivered]  # delivers text, returns where it went
 
 log = logging.getLogger(__name__)
 
@@ -35,21 +45,21 @@ def copy_to_clipboard(text: str) -> None:
         _run(["wl-copy"], text.encode())
 
 
-def type_text(text: str) -> str:
+def type_text(text: str) -> Delivered:
     if IS_LINUX:
         try:
             _run(["ydotool", "type", "--", text])  # GNOME blocks app-level typing
         except (OutputError, subprocess.CalledProcessError) as e:
             log.warning("ydotool can't type (%s); copied to the clipboard instead", e)
             copy_to_clipboard(text.strip())
-            return "copied"
+            return Delivered.COPIED
     elif IS_MACOS and not may_type():
         log.warning("No typing permission; copied to the clipboard instead")
         copy_to_clipboard(text.strip())
-        return "copied"
+        return Delivered.COPIED
     else:
         _keyboard().type(text)
-    return "typed"
+    return Delivered.TYPED
 
 
 @cache
@@ -68,8 +78,8 @@ def make_output(mode: str) -> Output:
         # Trailing space so consecutive dictations don't run together.
         return lambda text: type_text(text + " ")
 
-    def copy(text: str) -> str:
+    def copy(text: str) -> Delivered:
         copy_to_clipboard(text)
-        return "copied"
+        return Delivered.COPIED
 
     return copy

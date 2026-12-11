@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from jargon.daemon import Daemon, Plan, State
+from jargon.output import Delivered
 from jargon.pipeline import Steps
 from jargon.trim import SAMPLE_RATE
 
@@ -287,7 +288,7 @@ def test_switching_to_the_clipboard_mid_recording_waits_for_the_next_one():
 
 def test_phrases_are_copied_together_when_typing_is_not_possible():
     h, clipboard = phrase_harness(), []
-    h.plan = Plan(lambda text: clipboard.append(text) or "copied", by_phrase=True)
+    h.plan = Plan(lambda text: clipboard.append(text) or Delivered.COPIED, by_phrase=True)
     h.daemon.toggle()
     h.daemon._poll_phrases()
     h.daemon._poll_phrases()

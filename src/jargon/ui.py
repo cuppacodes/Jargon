@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 from jargon.config import IS_MACOS
 from jargon.daemon import State
 from jargon.hotkey import example
+from jargon.output import Delivered
 
 # The menu-bar/tray microphone. macOS draws the idle one in black and tints it to suit the
 # menu bar; Windows and Linux use light grey, for their dark panels.
@@ -22,9 +23,9 @@ APP_BACKGROUND = "#1f2937"  # the app icon: a white microphone on this (as packa
 
 PASTE = "Cmd+V" if IS_MACOS else "Ctrl+V"
 RESULTS = {
-    "copied": f"Copied — press {PASTE} to paste",
-    "typed": "Typed",
-    "note": "Saved to a new note",
+    Delivered.COPIED: f"Copied — press {PASTE} to paste",
+    Delivered.TYPED: "Typed",
+    Delivered.NOTE: "Saved to a new note",
 }
 CHANGE_SHORTCUT = "Change shortcut…"
 QUIT = "Quit Jargon"
@@ -87,9 +88,9 @@ def recent_label(when: datetime, text: str) -> str:
     return f"{when:%H:%M}  {short}"
 
 
-def result(how: str) -> str:
-    """How a dictation was delivered ("copied", ...), or a problem to show as it is."""
-    return RESULTS.get(how, how)
+def result(how: Delivered | str) -> str:
+    """Where a dictation went, or a problem to show as it is."""
+    return RESULTS[how] if isinstance(how, Delivered) else how
 
 
 def status(state: State, result: str, shortcut: str, style: str = "") -> str:

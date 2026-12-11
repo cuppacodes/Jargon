@@ -4,6 +4,7 @@ import pytest
 
 from jargon import audio, cli, feedback, ipc, output, transcriber
 from jargon.config import Config
+from jargon.output import Delivered
 from jargon.service import NoMenu, Service
 
 
@@ -45,7 +46,7 @@ def service(monkeypatch):
     monkeypatch.setattr(transcriber, "Transcriber", lambda path, threads, idle: None)
     monkeypatch.setattr(feedback, "Feedback", Sound)
     monkeypatch.setattr(
-        output, "make_output", lambda mode: lambda text: delivered.append(text) or "copied"
+        output, "make_output", lambda mode: lambda text: delivered.append(text) or Delivered.COPIED
     )
     monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
     monkeypatch.setattr(ipc, "Server", lambda port, handle: None)
@@ -319,6 +320,19 @@ def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypa
         service.plan_for(Job(style="formal"))
         service.normal.deliver("hello")
     assert shown == [ui.NEEDS["rewriter"], "copied"]
+
+
+def test_a_missing_model_is_mentioned_even_if_nothing_was_heard(service, monkeypatch, tmp_path):
+    from jargon import output, rewriter, ui
+    from jargon.daemon import Job
+
+    _style(monkeypatch, tmp_path, "[formal]\ninstruction = 'Be formal.'\n")
+    monkeypatch.setattr(rewriter, "installed", lambda: None)
+    monkeypatch.setattr(output, "copy_to_clipboard", lambda text: None)
+    service.plan_for(Job(style="formal"))  # and nothing is delivered
+    service.copy("an earlier dictation")  # from Recent
+    service.copy("an earlier dictation")
+    assert service.menu.results == [ui.NEEDS["rewriter"], Delivered.COPIED]
 
 
 def fake_hub(monkeypatch, wait=None):

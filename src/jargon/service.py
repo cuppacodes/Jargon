@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from jargon import config as cfg
 from jargon import ipc
+from jargon.output import Delivered, Output
 
 if TYPE_CHECKING:
     from jargon.daemon import Job, Plan, State
@@ -22,7 +23,7 @@ class Menu(Protocol):
     """What the service asks of the menu-bar/tray icon. Called from any thread."""
 
     def show(self, state: State, style: str) -> None: ...
-    def show_result(self, how: str) -> None: ...
+    def show_result(self, how: Delivered | str) -> None: ...  # or a problem, shown as it is
     def show_history(self, entries: list) -> None: ...
     def refresh(self) -> None: ...  # a download item's label changed
     def inform(self, title: str, text: str) -> None: ...
@@ -36,7 +37,7 @@ class NoMenu:
     def show(self, state: State, style: str) -> None:
         pass
 
-    def show_result(self, how: str) -> None:
+    def show_result(self, how: Delivered | str) -> None:
         pass
 
     def show_history(self, entries: list) -> None:
@@ -82,7 +83,7 @@ class Service:
         self.rewriter = Rewriter(config.threads, idle)
         self.translator = Translator(idle)
         self._told: set[str] = set()  # what is missing, already said once
-        self._notice = ""  # shown in place of the next result
+        self._missing_now = ""  # what is missing, to say in place of the next result
         self.feedback = Feedback(config.sounds)
         # Where dictations go and whether by phrase, as set in the menu. Replaced whole, so a
         # recording starting meanwhile sees the old settings or the new, never half of each.
@@ -159,14 +160,14 @@ class Service:
 
         self.daemon.toggle(NOTE)
 
-    def _save_note(self, text: str) -> str:
+    def _save_note(self, text: str) -> Delivered:
         from jargon import editing, notes
 
         path = notes.save(text, notes.folder(self.notes_folder))
         log.info("Saved a note: %s", path.name)
         editing.show(path)
-        self._report("note")
-        return "note"
+        self._report(Delivered.NOTE)
+        return Delivered.NOTE
 
     def plan_for(self, job: Job) -> Plan:
         """How a recording's text is handled. A note is written once, at the end; so is text
@@ -194,14 +195,16 @@ class Service:
     def _missing(self, what: str) -> None:
         """A style needs a model that isn't downloaded: say so once, after the dictation."""
         if what not in self._told:
-            from jargon import ui
+            self._missing_now = what
 
-            self._told.add(what)
-            self._notice = ui.NEEDS[what]
+    def _report(self, how: Delivered) -> None:
+        """Every delivery is shown here; a missing model is said in its place, once."""
+        from jargon import ui
 
-    def _report(self, how: str) -> None:
-        notice, self._notice = self._notice, ""
-        self.menu.show_result(notice or how)
+        missing, self._missing_now = self._missing_now, ""
+        if missing:
+            self._told.add(missing)
+        self.menu.show_result(ui.NEEDS[missing] if missing else how)
 
     def model_item(self, key: str) -> tuple[str, bool]:
         """The label of the menu's item for an optional model ("small", "large" or
@@ -285,7 +288,7 @@ class Service:
 
         try:
             copy_to_clipboard(text)
-            self.menu.show_result("copied")
+            self._report(Delivered.COPIED)
         except Exception:
             log.exception("Could not copy")
             self.feedback.error()
@@ -313,12 +316,12 @@ class Service:
             self.history.add(text)
             self.menu.show_history(self.history.entries())
 
-    def _output(self, config: cfg.Config) -> Callable[[str], str]:
+    def _output(self, config: cfg.Config) -> Output:
         from jargon.output import make_output
 
         output = make_output(config.output)
 
-        def deliver(text: str) -> str:
+        def deliver(text: str) -> Delivered:
             how = output(text)
             self._report(how)
             return how
