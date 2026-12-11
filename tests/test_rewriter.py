@@ -32,6 +32,14 @@ def test_the_large_size_is_preferred():
             (size.folder() / name).parent.mkdir(parents=True, exist_ok=True)
             (size.folder() / name).write_text("x")
         assert rewriter.installed() is size
+    assert rewriter.installed(faster=True) is rewriter.SMALL
+
+
+def test_the_faster_size_is_used_only_when_it_is_there():
+    for name in rewriter.LARGE.files:
+        (rewriter.LARGE.folder() / name).parent.mkdir(parents=True, exist_ok=True)
+        (rewriter.LARGE.folder() / name).write_text("x")
+    assert rewriter.installed(faster=True) is rewriter.LARGE
 
 
 def test_rewriting_without_a_download_fails():

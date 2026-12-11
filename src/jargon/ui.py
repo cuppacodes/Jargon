@@ -72,7 +72,7 @@ ABOUT = {  # said before downloading each optional model (downloads.OPTIONAL)
 def remove_text(model: Download) -> str:
     text = f"This frees {model.size}. You can download it again from this menu."
     if model.needed_by == "rewriter":
-        text += " If both rewriters are downloaded, styles use the better one."
+        text += " With one rewriter, styles use that one."
     if model.needed_by == "voice":
         text += " Jargon hears every voice until it's downloaded again; it keeps your voiceprint."
     return text

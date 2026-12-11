@@ -32,9 +32,11 @@ REFUSAL = re.compile(
 TIMEOUT_SECONDS = 30.0  # then the text is delivered as the rules left it
 
 
-def installed() -> Download | None:
-    """The size to use: the large one if it is there."""
-    return next((size for size in (LARGE, SMALL) if size.installed()), None)
+def installed(faster: bool = False) -> Download | None:
+    """The size to use: the large one if it is there, unless the faster one is wanted and
+    there too; None if neither is."""
+    order = (SMALL, LARGE) if faster else (LARGE, SMALL)
+    return next((size for size in order if size.installed()), None)
 
 
 def clean(text: str) -> str:
@@ -62,8 +64,9 @@ class Rewriter:
             "rewriter", lambda size: _Model(size, threads), idle_seconds
         )
 
-    def rewrite(self, instruction: str, text: str) -> str:
-        size = installed()
+    def rewrite(self, instruction: str, text: str, size: Download | None = None) -> str:
+        """size: which rewriter; by default, installed()'s choice."""
+        size = size or installed()
         if size is None:
             raise FileNotFoundError("The rewriter is not downloaded")
         return self._model.use(

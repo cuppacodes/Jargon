@@ -30,6 +30,7 @@ def test_the_menu_in_order():
         "Download rewriter: faster (0.55 GB)…",
         "Download rewriter: better (1.5 GB)…",
         "Download translator (90 MB)…",
+        "Use the faster rewriter",
         "Change shortcut…",
         "Quit Jargon",
     ]
@@ -107,7 +108,7 @@ def test_settings_have_checkmarks_and_save():
     menu = make_menu()
 
     def states():
-        return [i.checked for i in menu.view().items if i.checked is not None]
+        return [i.checked for i in menu.view().items if i.checked is not None][:4]
 
     assert states() == [False, False, False, True]
     assert not find(menu, "Type as I pause (may be less accurate)").enabled
@@ -260,3 +261,18 @@ def _print():
 def test_the_menu_says_how_much_it_has_learned():
     assert ui.learned(30) == "Learned from under a minute of dictation"
     assert ui.learned(150) == "Learned from 2 min of dictation"
+
+
+def test_the_faster_rewriter_can_be_chosen_once_both_are_downloaded():
+    from jargon import downloads
+
+    menu = make_menu()
+    faster = lambda: find(menu, "Use the faster rewriter")  # noqa: E731
+    for size in (downloads.SMALL, downloads.LARGE):
+        assert not faster().enabled
+        for name in size.files:
+            (size.folder() / name).parent.mkdir(parents=True, exist_ok=True)
+            (size.folder() / name).write_text("x")
+    assert faster().enabled and not faster().checked
+    faster().run()
+    assert faster().checked and menu.saved == {"faster_rewriter": True}

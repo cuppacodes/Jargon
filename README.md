@@ -115,7 +115,8 @@ takes over 30 seconds you get the text as the style's rules left it.
 
 While a model downloads, its menu item shows the progress, and a box says when it's done.
 Once downloaded, the item becomes **Remove…**, which frees the space. If both rewriters are
-downloaded, styles use the better one; to switch to the faster one, remove the better one.
+downloaded, styles use the better one unless you tick **Use the faster rewriter** in the menu
+(greyed out until both are downloaded); a change applies from your next dictation.
 
 The translator turns English into German, Greek, Spanish, French, Italian, Dutch, Polish,
 Portuguese or Romanian. The rewriters can be told to translate, but they make mistakes that
@@ -263,6 +264,7 @@ history = false             # keep the last 10 dictations in memory, under Recen
 history_hotkey = "<ctrl>+<alt>+h"  # the latest dictation again; Linux: `jargon again`
 note_hotkey = "<ctrl>+<alt>+n"     # dictate to a new note; Linux: `jargon note`
 notes_folder = ""                  # empty: Documents/Jargon Notes
+faster_rewriter = false            # with both rewriters downloaded, use the faster one
 only_my_voice = false              # silence other voices; set up from the menu first
 ```
 

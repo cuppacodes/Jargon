@@ -12,7 +12,7 @@ from jargon import downloads, ui, voice
 from jargon.daemon import State
 from jargon.hotkey import describe, friendly, parse
 from jargon.output import Delivered
-from jargon.settings import AUTO_TYPE, KEYS, LABELS, ONLY_MY_VOICE, Settings
+from jargon.settings import AUTO_TYPE, FASTER_REWRITER, KEYS, LABELS, ONLY_MY_VOICE, Settings
 
 if TYPE_CHECKING:
     from jargon.service import Service
@@ -158,6 +158,12 @@ class Menu:
             Item(ui.EDIT_VOCABULARY, service.edit_vocabulary),
             Item(ui.OPEN_NOTES, service.open_notes),
             *(self._download(model.key) for model in downloads.OPTIONAL),
+            Item(
+                LABELS[FASTER_REWRITER],
+                lambda: self.flip(FASTER_REWRITER),
+                enabled=downloads.SMALL.installed() and downloads.LARGE.installed(),
+                checked=self._settings.is_on(FASTER_REWRITER),
+            ),
             Item(ui.CHANGE_SHORTCUT, self.change_shortcut),
             *(
                 [Item(ui.PERMISSIONS, lambda: self.screen.explain_typing(always=True))]

@@ -314,7 +314,7 @@ def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypa
     from jargon.daemon import Job
 
     _style(monkeypatch, tmp_path, "[formal]\ninstruction = 'Be formal.'\n")
-    monkeypatch.setattr(rewriter, "installed", lambda: None)
+    monkeypatch.setattr(rewriter, "installed", lambda faster=False: None)
     shown = service.menu.results
     for _ in range(2):
         service.plan_for(Job(style="formal"))
@@ -327,7 +327,7 @@ def test_a_missing_model_is_mentioned_even_if_nothing_was_heard(service, monkeyp
     from jargon.daemon import Job
 
     _style(monkeypatch, tmp_path, "[formal]\ninstruction = 'Be formal.'\n")
-    monkeypatch.setattr(rewriter, "installed", lambda: None)
+    monkeypatch.setattr(rewriter, "installed", lambda faster=False: None)
     monkeypatch.setattr(output, "copy_to_clipboard", lambda text: None)
     service.plan_for(Job(style="formal"))  # and nothing is delivered
     service.copy("an earlier dictation")  # from Recent
@@ -451,7 +451,7 @@ def test_plans_follow_the_job_and_the_menu(service, monkeypatch, tmp_path):
     _style(
         monkeypatch, tmp_path, "[tidy]\nfull_stop = true\n[formal]\ninstruction = 'Be formal.'\n"
     )
-    monkeypatch.setattr(rewriter, "installed", lambda: True)
+    monkeypatch.setattr(rewriter, "installed", lambda faster=False: rewriter.SMALL)
     service.apply(Config(output="type", phrase_mode=True))
     assert service.plan_for(Job(style="tidy")).by_phrase  # rules work on each phrase
     assert not service.plan_for(Job(style="formal")).by_phrase  # the rewriter needs it all
@@ -546,3 +546,24 @@ def test_learning_from_silence_is_refused(service):
 
     with pytest.raises(ValueError):
         service.learn_voice(np.zeros(16000 * 5, dtype=np.float32))
+
+
+def test_each_recording_keeps_the_rewriter_it_started_with(service, monkeypatch, tmp_path):
+    from jargon import downloads, rewriter
+    from jargon.daemon import Job
+
+    _style(monkeypatch, tmp_path, "[formal]\ninstruction = 'Be formal.'\n")
+    for size in (downloads.SMALL, downloads.LARGE):
+        for name in size.files:
+            (size.folder() / name).parent.mkdir(parents=True, exist_ok=True)
+            (size.folder() / name).write_text("x")
+    used = []
+    monkeypatch.setattr(
+        service.rewriter, "rewrite", lambda instruction, text, size: used.append(size) or text
+    )
+    better = service.plan_for(Job(style="formal"))
+    service.apply(Config(faster_rewriter=True))
+    faster = service.plan_for(Job(style="formal"))
+    better.steps.at_end("hello")
+    faster.steps.at_end("hello")
+    assert used == [rewriter.LARGE, rewriter.SMALL]

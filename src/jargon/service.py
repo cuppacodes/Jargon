@@ -87,6 +87,7 @@ class Service:
         self.translator = Translator(idle)
         self.voice = Voice(config.threads, idle)
         self.only_my_voice = config.only_my_voice
+        self.faster_rewriter = config.faster_rewriter
         self._input_device = config.input_device
         self._told: set[str] = set()  # what is missing, already said once
         self._missing_now = ""  # what is missing, to say in place of the next result
@@ -116,6 +117,7 @@ class Service:
 
         self.normal = Plan(self._output(config), by_phrase=config.types_phrases)
         self.only_my_voice = config.only_my_voice
+        self.faster_rewriter = config.faster_rewriter
         if config.history != self.history.on:
             self.history.turn(config.history)
             self.menu.show_history(self.history.entries())
@@ -184,10 +186,15 @@ class Service:
         from jargon import downloads, pipeline, rewriter
         from jargon.daemon import Plan
 
+        size = rewriter.installed(self.faster_rewriter)  # fixed for this recording
+
+        def rewrite(instruction: str, text: str) -> str:
+            return self.rewriter.rewrite(instruction, text, size)
+
         try:
             steps = pipeline.build(
                 job,
-                self.rewriter.rewrite if rewriter.installed() else None,
+                rewrite if size else None,
                 self.translator.translate if downloads.TRANSLATOR.installed() else None,
                 self._missing,
             )
