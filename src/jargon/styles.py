@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -138,9 +139,31 @@ def load(path: Path, taken: tuple[str, ...] = ()) -> Styles:
         return Styles(problem=f"styles.toml: {e}")
 
 
-def _check(raw: dict, taken: tuple[str, ...]) -> dict[str, Style]:
-    from jargon.hotkey import parse
+def _checks() -> dict[str, tuple[Callable[[object], bool], str]]:
+    """Each setting but hotkey: a test of its value, and what to say if it fails."""
+    from jargon.translator import LANGUAGES
 
+    def is_text(value: object) -> bool:
+        return isinstance(value, str)
+
+    return {
+        **{
+            rule: (lambda value: isinstance(value, bool), "must be true or false") for rule in RULES
+        },
+        "replace": (
+            lambda value: isinstance(value, dict) and all(map(is_text, value.values())),
+            'must look like { "from" = "to" }',
+        ),
+        "instruction": (is_text, "must be text in quotes"),
+        "translate": (
+            lambda value: is_text(value) and value in LANGUAGES,
+            f"must be one of {', '.join(LANGUAGES)}",
+        ),
+    }
+
+
+def _check(raw: dict, taken: tuple[str, ...]) -> dict[str, Style]:
+    checks = _checks()
     styles: dict[str, Style] = {DEFAULT: Style()}
     used = set(taken)
     for name, table in raw.items():
@@ -148,35 +171,28 @@ def _check(raw: dict, taken: tuple[str, ...]) -> dict[str, Style]:
             raise StyleError(f"'{name}' must be a [table]")
         if not NAME.fullmatch(name):
             raise StyleError(f"style names use a-z, 0-9, - and _, up to 20 ('{name}')")
-        options: dict = {}
         for key, value in table.items():
-            if key in RULES:
-                if not isinstance(value, bool):
-                    raise StyleError(f"[{name}] {key} must be true or false")
-            elif key == "replace":
-                ok = isinstance(value, dict) and all(isinstance(v, str) for v in value.values())
-                if not ok:
-                    raise StyleError(f'[{name}] replace must look like {{ "from" = "to" }}')
-            elif key == "translate":
-                from jargon.translator import LANGUAGES
-
-                if value not in LANGUAGES:
-                    raise StyleError(f"[{name}] translate must be one of {', '.join(LANGUAGES)}")
-            elif key == "instruction":
-                if not isinstance(value, str):
-                    raise StyleError(f"[{name}] instruction must be text in quotes")
-            elif key == "hotkey":
-                if name == DEFAULT:
-                    raise StyleError("[default] uses the dictate hotkey; set that in the menu")
-                try:
-                    value = value if value.startswith("<") else parse(value)
-                except (AttributeError, ValueError) as e:
-                    raise StyleError(f"[{name}] hotkey: {e}") from None
-                if value in used:
-                    raise StyleError(f"[{name}] hotkey is already used")
-                used.add(value)
-            else:
+            if key == "hotkey":
+                table[key] = _hotkey(name, value, used)
+            elif key not in checks:
                 raise StyleError(f"[{name}] unknown setting '{key}'")
-            options[key] = value
-        styles[name] = Style(name=name, **options)
+            elif not checks[key][0](value):
+                raise StyleError(f"[{name}] {key} {checks[key][1]}")
+        styles[name] = Style(name=name, **table)
     return styles
+
+
+def _hotkey(name: str, value: object, used: set[str]) -> str:
+    """A style's hotkey in pynput form; it may not be one Jargon or another style uses."""
+    from jargon.hotkey import parse
+
+    if name == DEFAULT:
+        raise StyleError("[default] uses the dictate hotkey; set that in the menu")
+    try:
+        hotkey = value if value.startswith("<") else parse(value)
+    except (AttributeError, ValueError) as e:
+        raise StyleError(f"[{name}] hotkey: {e}") from None
+    if hotkey in used:
+        raise StyleError(f"[{name}] hotkey is already used")
+    used.add(hotkey)
+    return hotkey

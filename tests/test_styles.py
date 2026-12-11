@@ -82,6 +82,10 @@ def test_styles_and_hotkeys(tmp_path):
         ('["Email Style"]\nbullets = true', "style names"),
         ("[email\nbullets = true", "styles.toml"),
         ("[email]\nreplace = 'x'", "replace must"),
+        ("[email]\nreplace = { gonna = 1 }", "replace must"),
+        ("[email]\ninstruction = 3", "instruction must be text"),
+        ("[email]\ntranslate = { fr = 1 }", "translate must be one of"),
+        ("[email]\nhotkey = 5", "[email] hotkey:"),
     ],
 )
 def test_mistakes_are_explained_and_give_plain_text(tmp_path, toml, problem):
