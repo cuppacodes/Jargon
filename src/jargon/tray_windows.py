@@ -1,4 +1,4 @@
-"""Windows system-tray icon: state, last result, settings, shortcut and Quit (as on macOS)."""
+"""The Windows system-tray icon: draws the shared menu (menu.py) with pystray."""
 
 from __future__ import annotations
 
@@ -9,186 +9,107 @@ import pystray
 
 from jargon import ui
 from jargon.daemon import State
-from jargon.hotkey import describe, friendly, parse
-from jargon.settings import KEYS, LABELS, Settings
+from jargon.menu import Item, Menu
 
 
 class Tray:
-    def __init__(
-        self,
-        hotkey: str,
-        on_toggle: Callable[[], None],
-        on_change_hotkey: Callable[[str], None],
-        settings: Settings,
-        on_copy: Callable[[str], None] = lambda text: None,
-        on_open: Callable[[str], None] = lambda item: None,
-        label_for: Callable[[str], tuple[str, bool]] = lambda item: (item, True),
-    ) -> None:
-        """on_copy: copies a dictation chosen from the Recent menu to the clipboard.
+    """Draws the menu (menu.Menu) in the tray. Each item runs in its own thread, so a box it
+    opens doesn't hold up the tray."""
 
-        on_open: opens the file behind one of ui.FILE_ITEMS.
-        label_for: a download item's current label, and whether it can be chosen.
-        """
-        self._on_open = on_open
-        self._label_for = lambda item: (
-            label_for(item) if item in ui.DOWNLOAD_ITEMS else (item, True)
-        )
-        self._on_copy = on_copy
-        self._recent: list = []
-        self._on_toggle = on_toggle
-        self._on_change_hotkey = on_change_hotkey
-        self._settings = settings
-        self._hotkey = hotkey
-        self._state = State.IDLE
-        self._style = ""
-        self._result = ""
-        self._asking = threading.Lock()  # one Change shortcut box at a time
+    asks_permission = False
+
+    def __init__(self, menu: Menu) -> None:
+        self._menu = menu
+        self._asking = threading.Lock()  # one box at a time
         self._images = {state: ui.microphone(colour) for state, colour in ui.COLOURS.items()}
-
-        item = pystray.MenuItem
+        # pystray asks for the items each time the menu opens.
         self._icon = pystray.Icon(
             "jargon",
             self._images[State.IDLE],
             "Jargon",
-            menu=pystray.Menu(
-                item(lambda _: self._status(), None, enabled=False),
-                item(
-                    lambda _: ui.toggle_label(self._state, describe(self._hotkey)),
-                    lambda: self._on_toggle(),
-                    enabled=lambda _: self._state in (State.IDLE, State.RECORDING),
-                    default=True,
-                ),
-                pystray.Menu.SEPARATOR,
-                item(
-                    ui.RECENT,
-                    pystray.Menu(lambda: map(self._recent_item, self._recent)),
-                    enabled=lambda _: bool(self._recent),
-                ),
-                pystray.Menu.SEPARATOR,
-                *(self._setting_item(key) for key in KEYS),
-                pystray.Menu.SEPARATOR,
-                *(self._file_item(label) for label in ui.FILE_ITEMS),
-                item(ui.CHANGE_SHORTCUT, lambda: self._ask_in_background()),
-                pystray.Menu.SEPARATOR,
-                item(ui.QUIT, lambda: self._icon.stop()),
-            ),
+            menu=pystray.Menu(lambda: (self._draw(item) for item in self._menu.view().items)),
         )
 
-    # Called from any thread.
+    def redraw(self) -> None:
+        view = self._menu.view()
+        self._icon.icon = self._images[view.state]
+        self._icon.title = f"Jargon — {view.status}"
+        self._icon.update_menu()
 
-    def show(self, state: State, style: str = "") -> None:
-        self._state, self._style = state, style
-        if state is not State.IDLE:
-            self._result = ""
-        self._icon.icon = self._images[state]
-        self._refresh()
-
-    def show_result(self, how: str) -> None:
-        self._result = ui.result(how)
-        self._refresh()
-
-    def show_history(self, entries: list) -> None:
-        """entries: (time, text) pairs, newest first."""
-        self._recent = list(entries)
-        self._refresh()
-
-    def run(self) -> None:
-        """Show the icon and block until Quit."""
-
-        def setup(icon: pystray.Icon) -> None:
-            icon.visible = True
-            icon.notify(ui.how_to_dictate(describe(self._hotkey)), ui.RUNNING)
-
-        self._icon.run(setup)
-
-    def ask_for_shortcut(self, ask: Callable[[str], str | None], tell: Callable[[str], None]):
-        """ask: shows the Change shortcut box with some text in it; None if cancelled."""
-        answer = ask(friendly(self._hotkey))
-        if answer is None:
-            return
-        try:
-            hotkey = parse(answer)
-        except ValueError as e:
-            tell(str(e))
-            return
-        self._on_change_hotkey(hotkey)
-        self._hotkey = hotkey
-        self._refresh()
-
-    # Internals.
-
-    def _ask_in_background(self) -> None:
-        """The box has its own window, so it must not hold up the tray's."""
-
-        def run() -> None:
-            if self._asking.acquire(blocking=False):
-                try:
-                    self.ask_for_shortcut(_ask, _tell)
-                finally:
-                    self._asking.release()
-
-        threading.Thread(target=run, daemon=True).start()
-
-    def _status(self) -> str:
-        return ui.status(self._state, self._result, describe(self._hotkey), self._style)
-
-    def refresh(self) -> None:
-        self._refresh()
-
-    def call_on_main(self, job: Callable[..., None], *args: object) -> None:
+    def post(self, job: Callable[..., None], *args: object) -> None:
         job(*args)
 
     def inform(self, title: str, text: str) -> None:
         with self._asking:
             _inform(title, text)
 
-    def _file_item(self, label: str) -> pystray.MenuItem:
-        return pystray.MenuItem(
-            lambda _: self._label_for(label)[0],
-            self._opener(label),
-            enabled=lambda _: self._label_for(label)[1],
-        )
-
-    def _opener(self, label: str) -> Callable[[], None]:
-        # Its own thread: a download asks first, and that box must not hold up the tray.
-        return lambda: threading.Thread(target=self._on_open, args=(label,), daemon=True).start()
-
     def confirm(self, title: str, text: str, yes: str) -> bool:
         with self._asking:
             return _confirm(title, text, yes)
 
-    def _recent_item(self, entry: tuple) -> pystray.MenuItem:
-        when, text = entry
-        return pystray.MenuItem(ui.recent_label(when, text), lambda: self._on_copy(text))
+    def ask(self, title: str, text: str, value: str) -> str | None:
+        if not self._asking.acquire(blocking=False):  # already open
+            return None
+        try:
+            return _ask(title, text, value)
+        finally:
+            self._asking.release()
 
-    def _setting_item(self, key: str) -> pystray.MenuItem:
+    def tell(self, title: str, text: str) -> None:
+        _tell(title, text)
+
+    def explain_typing(self, always: bool) -> None:
+        pass  # Windows needs nothing for typing
+
+    def run(self) -> None:
+        """Show the icon and block until Quit."""
+
+        def setup(icon: pystray.Icon) -> None:
+            icon.visible = True
+            icon.notify(ui.how_to_dictate(self._menu.view().shortcut), ui.RUNNING)
+
+        self._icon.run(setup)
+
+    def quit(self) -> None:
+        self._icon.stop()
+
+    def _draw(self, item: Item) -> pystray.MenuItem:
+        if item.line:
+            return pystray.Menu.SEPARATOR
+        if item.children is not None:
+            action = pystray.Menu(*map(self._draw, item.children))
+        elif item.run:
+            action = _in_thread(item.run)
+        else:
+            action = None
         return pystray.MenuItem(
-            LABELS[key],
-            lambda: self._settings.flip(key),
-            checked=lambda _: self._settings.is_on(key),
-            enabled=lambda _: self._settings.is_available(key),
+            item.label,
+            action,
+            checked=None if item.checked is None else (lambda _, on=item.checked: on),
+            enabled=item.enabled,
+            default=item.default,
         )
 
-    def _refresh(self) -> None:
-        self._icon.title = f"Jargon — {self._status()}"
-        self._icon.update_menu()
+
+def _in_thread(run: Callable[[], None]) -> Callable[[], None]:
+    return lambda: threading.Thread(target=run, daemon=True).start()
 
 
-def _ask(text: str) -> str | None:
+def _ask(title: str, text: str, value: str) -> str | None:
     """A small window like the macOS one: a line of help, a text box, Save and Cancel."""
     import tkinter as tk
     from tkinter import ttk
 
     root = tk.Tk()
-    root.title(ui.ASK_TITLE)
+    root.title(title)
     root.resizable(False, False)
     root.attributes("-topmost", True)
     answer: list[str] = []
     frame = ttk.Frame(root, padding=16)
     frame.pack()
-    ttk.Label(frame, text=ui.ASK_TEXT, wraplength=320).pack(anchor="w")
+    ttk.Label(frame, text=text, wraplength=320).pack(anchor="w")
     entry = ttk.Entry(frame, width=40)
-    entry.insert(0, text)
+    entry.insert(0, value)
     entry.pack(fill="x", pady=12)
     buttons = ttk.Frame(frame)
     buttons.pack(anchor="e")
@@ -234,12 +155,12 @@ def _confirm(title: str, text: str, yes: str) -> bool:
     return bool(answer)
 
 
-def _tell(problem: str) -> None:
+def _tell(title: str, problem: str) -> None:
     import tkinter as tk
     from tkinter import messagebox
 
     root = tk.Tk()
     root.withdraw()
     root.attributes("-topmost", True)
-    messagebox.showerror(ui.REJECTED, problem, parent=root)
+    messagebox.showerror(title, problem, parent=root)
     root.destroy()

@@ -204,25 +204,26 @@ class Service:
         notice, self._notice = self._notice, ""
         self.menu.show_result(notice or how)
 
-    def model_item(self, item: str) -> tuple[str, bool]:
-        """The label of one of the menu's download items, and whether it can be chosen."""
+    def model_item(self, key: str) -> tuple[str, bool]:
+        """The label of the menu's item for an optional model ("small", "large" or
+        "translator"), and whether it can be chosen."""
         from jargon import optional, ui
 
-        model = optional.MODELS[item]
-        status = self._downloading.get(item)
+        model = optional.MODELS[key]
+        status = self._downloading.get(key)
         if status is None:
             status = "installed" if model.installed() else "absent"
         return ui.model_item(model.name, model.size, status)
 
-    def download(self, item: str) -> None:
-        """One of the menu's download items: ask, then fetch in the background, showing the
+    def download(self, key: str) -> None:
+        """The menu's item for an optional model: ask, then fetch in the background, showing the
         progress in the item; or, once it is there, ask and remove it."""
         import threading
 
         from jargon import optional, ui
 
-        model = optional.MODELS[item]
-        if item in self._downloading:
+        model = optional.MODELS[key]
+        if key in self._downloading:
             return
         if model.installed():
             if self.menu.confirm(
@@ -235,13 +236,13 @@ class Service:
             return
         if not self.menu.confirm(f"Download the {model.name}?", model.text, ui.DOWNLOAD):
             return
-        self._downloading[item] = 0
+        self._downloading[key] = 0
         self.menu.refresh()
         finished = threading.Event()
 
         def watch() -> None:
             while not finished.wait(1):
-                self._downloading[item] = optional.progress(model)
+                self._downloading[key] = optional.progress(model)
                 self.menu.refresh()
 
         def run() -> None:
@@ -255,7 +256,7 @@ class Service:
                 ok = False
             finished.set()
             watcher.join()  # so it can't write the progress back after this
-            del self._downloading[item]
+            del self._downloading[key]
             self.menu.refresh()
             if ok:
                 self._told.discard(model.what)
@@ -291,24 +292,23 @@ class Service:
             log.exception("Could not copy")
             self.feedback.error()
 
-    def open_file(self, item: str) -> None:
-        """One of the menu's items for the user's own files (ui.FILE_ITEMS)."""
-        from jargon import editing, pipeline, ui, vocabulary
+    def edit_styles(self) -> None:
+        """Styles, and Custom instructions (the default style, in the same file)."""
+        from jargon import editing, pipeline, styles
 
-        if item in (ui.DOWNLOAD_SMALL, ui.DOWNLOAD_LARGE, ui.DOWNLOAD_TRANSLATOR):
-            self.download(item)
-        elif item in (ui.EDIT_STYLES, ui.CUSTOM_INSTRUCTIONS):
-            from jargon import styles
+        editing.edit(pipeline.styles_file(), styles.EXAMPLE)
 
-            editing.edit(pipeline.styles_file(), styles.EXAMPLE)
-        elif item == ui.EDIT_VOCABULARY:
-            editing.edit(pipeline.vocabulary_file(), vocabulary.EXAMPLE)
-        elif item == ui.OPEN_NOTES:
-            from jargon import notes
+    def edit_vocabulary(self) -> None:
+        from jargon import editing, pipeline, vocabulary
 
-            where = notes.folder(self.notes_folder)
-            where.mkdir(parents=True, exist_ok=True)
-            editing.show(where)
+        editing.edit(pipeline.vocabulary_file(), vocabulary.EXAMPLE)
+
+    def open_notes(self) -> None:
+        from jargon import editing, notes
+
+        where = notes.folder(self.notes_folder)
+        where.mkdir(parents=True, exist_ok=True)
+        editing.show(where)
 
     def _remember(self, text: str) -> None:
         if self.history.on:

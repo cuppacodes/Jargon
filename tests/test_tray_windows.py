@@ -1,23 +1,20 @@
-"""The Windows tray menu, with a stand-in for pystray (which only installs on Windows)."""
+"""The Windows tray draws the shared menu with pystray (what it shows is tested in test_menu).
+pystray only installs on Windows, so a stand-in plays it here."""
 
 import sys
 import threading
 import types
 
 import pytest
+from fakes import labels, make_menu
 
-from jargon import hotkey
-from jargon.config import Config
 from jargon.daemon import State
-from jargon.settings import Settings
 
 
 class Item:
-    def __init__(self, text, action, checked=None, enabled=None, default=False):
-        self.text, self.action, self.enabled = text, action, enabled
-
-    def label(self):
-        return self.text(self) if callable(self.text) else self.text
+    def __init__(self, text, action, checked=None, enabled=True, default=False):
+        self.text, self.action, self.checked = text, action, checked
+        self.enabled, self.default = enabled, default
 
 
 class Menu:
@@ -36,80 +33,81 @@ class Menu:
 
 class Icon:
     def __init__(self, name, icon, title, menu):
-        self.menu = menu
+        self.icon, self.title, self.menu, self.updates = icon, title, menu, 0
 
     def update_menu(self):
-        pass
+        self.updates += 1
+
+    def stop(self):
+        self.stopped = True
 
 
 @pytest.fixture
-def tray(monkeypatch):
+def menu(monkeypatch):
     stub = types.SimpleNamespace(MenuItem=Item, Menu=Menu, Icon=Icon)
     monkeypatch.setitem(sys.modules, "pystray", stub)
     monkeypatch.delitem(sys.modules, "jargon.tray_windows", raising=False)
-    monkeypatch.setitem(hotkey.NAMES, "<alt>", "Alt")  # as on Windows
     from jargon.tray_windows import Tray
 
-    changes, copied = [], []
-    settings = Settings(Config(), lambda config: None, lambda on: None, lambda change: None)
-    opened = []
-    tray = Tray(
-        "<ctrl>+<alt>+j", lambda: None, changes.append, settings, copied.append, opened.append
-    )
-    tray.copied, tray.opened = copied, opened
-    return tray, changes
+    return make_menu(Tray)
 
 
-def labels(tray):
-    return [item.label() for item in tray._icon.menu.items]
+def items(menu):
+    return menu.screen._icon.menu.items
 
 
-def test_menu_matches_the_other_systems(tray):
-    tray, _ = tray
-    assert labels(tray)[:2] == [
-        "Ready — press Ctrl+Alt+J to dictate",
-        "Start dictation (Ctrl+Alt+J)",
-    ]
-    assert "Change shortcut…" in labels(tray) and labels(tray)[-1] == "Quit Jargon"
-    tray._state = State.TRANSCRIBING
-    toggle = tray._icon.menu.items[1]
-    assert toggle.enabled(toggle) is False
+def finish_threads():
+    for thread in threading.enumerate():
+        if thread is not threading.current_thread() and thread.name != "MainThread":
+            thread.join(timeout=2)
 
 
-def test_change_shortcut(tray):
-    tray, changes = tray
-    told = []
-    tray.ask_for_shortcut(
-        lambda text: "ctrl+shift+space" if text == "ctrl+alt+j" else None, told.append
-    )
-    assert changes == ["<ctrl>+<shift>+<space>"]
-    assert labels(tray)[1] == "Start dictation (Ctrl+Shift+Space)"
-
-    tray.ask_for_shortcut(lambda text: "ctrl+esc", told.append)  # a key Jargon can't use
-    tray.ask_for_shortcut(lambda text: None, told.append)  # cancelled
-    assert changes == ["<ctrl>+<shift>+<space>"]
-    assert len(told) == 1 and "esc" in told[0]
+def test_every_item_is_drawn(menu):
+    drawn = [item.text for item in items(menu) if item is not Menu.SEPARATOR]
+    assert drawn == labels(menu.view().items)
+    assert sum(item is Menu.SEPARATOR for item in items(menu)) == 4
+    toggle = items(menu)[1]
+    assert toggle.default and toggle.enabled
+    auto_type = next(i for i in items(menu) if i.text == "Type for me")
+    assert auto_type.checked(auto_type) is False
 
 
-def test_recent_menu(tray):
+def test_redraw_shows_the_state(menu):
+    menu.show(State.TRANSCRIBING, "")
+    icon = menu.screen._icon
+    assert icon.title == "Jargon — Transcribing…" and icon.updates == 1
+    assert items(menu)[1].enabled is False
+
+
+def test_choosing_runs_the_item_in_its_own_thread(menu):
+    next(i for i in items(menu) if i.text == "Edit vocabulary…").action()
+    finish_threads()
+    assert menu.service.calls == ["vocabulary"]
+
+
+def test_recent_is_a_submenu(menu):
     from datetime import datetime
 
-    tray, _ = tray
-    recent = next(i for i in tray._icon.menu.items if i.label() == "Recent")
-    assert recent.enabled(recent) is False
-    tray.show_history([(datetime(2026, 1, 1, 9, 41), "hello there")])
-    assert recent.enabled(recent) is True
+    menu.show_history([(datetime(2026, 1, 1, 9, 41), "hello there")])
+    recent = next(i for i in items(menu) if i.text == "Recent")
     [entry] = recent.action.items
-    assert entry.label() == "09:41  hello there"
+    assert entry.text == "09:41  hello there"
     entry.action()
-    assert tray.copied == ["hello there"]
+    finish_threads()
+    assert menu.service.calls == [("copy", "hello there")]
 
 
-def test_edit_vocabulary(tray):
-    tray, _ = tray
-    item = next(i for i in tray._icon.menu.items if i.label() == "Edit vocabulary…")
-    item.action()
-    for thread in threading.enumerate():  # it opens in its own thread
-        if thread is not threading.current_thread():
-            thread.join(timeout=2)
-    assert tray.opened == ["Edit vocabulary…"]
+def test_quit(menu):
+    next(i for i in items(menu) if i.text == "Quit Jargon").action()
+    finish_threads()
+    assert menu.screen._icon.stopped
+
+
+def test_one_shortcut_box_at_a_time(menu, monkeypatch):
+    from jargon import tray_windows
+
+    monkeypatch.setattr(tray_windows, "_ask", lambda title, text, value: "ctrl+shift+k")
+    menu.screen._asking.acquire()  # a box is already open
+    assert menu.screen.ask("Change shortcut", "", "ctrl+alt+j") is None
+    menu.screen._asking.release()
+    assert menu.screen.ask("Change shortcut", "", "ctrl+alt+j") == "ctrl+shift+k"

@@ -10,3 +10,14 @@ def private_folders(monkeypatch, tmp_path):
     monkeypatch.setenv("APPDATA", str(home / "config"))
     monkeypatch.setenv("LOCALAPPDATA", str(home / "data"))
     monkeypatch.setenv("JARGON_MODELS_DIR", str(home / "models"))
+
+
+@pytest.fixture(autouse=True)
+def no_downloads(monkeypatch):
+    """No test downloads a model: a test that forgets to replace a download fails instead."""
+    import huggingface_hub
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("tests never download")
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", refuse)

@@ -1,34 +1,29 @@
+"""The Linux tray draws the shared menu over D-Bus (what it shows is tested in test_menu)."""
+
 import pytest
 
 pytest.importorskip("dbus_fast")  # Linux only
 
+from datetime import datetime
+
 from dbus_fast import Message, Variant
+from fakes import labels, make_menu
 
 from jargon import tray_linux as tl
-from jargon.config import Config
 from jargon.daemon import State
-from jargon.settings import KEYS, Settings
-
-AUTO_TYPE, PHRASE_MODE, HISTORY, START_AT_LOGIN = tl.SETTINGS
 
 
 class Desk:
     """Plays the desktop: sends the tray the requests a top bar would."""
 
-    def __init__(self):
-        self.keys, self.saved, self.toggles, self.copied = "<ctrl>+<alt>+j", {}, [], []
-        self.opened = []
-        self.tray = tl.Tray(
-            lambda: self.keys,
-            on_toggle=lambda: self.toggles.append(1),
-            on_change_hotkey=self.change,
-            on_copy=self.copied.append,
-            on_open=self.opened.append,
-            settings=Settings(Config(), lambda config: None, lambda on: None, self.saved.update),
-        )
-
-    def change(self, hotkey):
-        self.keys = hotkey
+    def __init__(self, monkeypatch):
+        self.menu = make_menu(tl.Tray)
+        self.tray = self.menu.screen
+        self.sent = []
+        # No event loop or bus here: run things at once, and keep the signals sent.
+        monkeypatch.setattr(self.tray._loop, "run_in_executor", lambda _, job: job())
+        monkeypatch.setattr(self.tray._loop, "call_soon_threadsafe", lambda job: job())
+        monkeypatch.setattr(self.tray, "_emit", lambda *signal: self.sent.append(signal[2]))
 
     def call(self, member, signature="", body=(), interface=tl.MENU, path=tl.MENU_PATH):
         message = Message(
@@ -39,126 +34,92 @@ class Desk:
         reply._marshall(False)  # the body must match its D-Bus signature
         return reply.body
 
+    def layout(self):
+        _, (_, _, children) = self.call("GetLayout", "iias", [0, -1, []])
+        return [child.value for child in children]
+
     def click(self, entry):
         self.call("Event", "isvu", [entry, "clicked", Variant("s", ""), 0])
+
+    def entry(self, label):
+        entries = self.layout()
+        [found] = [
+            i for i, props, _ in entries if "label" in props and props["label"].value == label
+        ]
+        return found
 
     def prop(self, entry, name):
         return dict(self.call("GetGroupProperties", "aias", [[entry], []])[0])[entry][name].value
 
 
-def test_icon_changes_colour_with_state():
-    desk = Desk()
+@pytest.fixture
+def desk(monkeypatch):
+    return Desk(monkeypatch)
 
+
+def test_icon_changes_colour_with_state(desk):
     def icon():
         body = ["org.kde.StatusNotifierItem"]
         return desk.call("GetAll", "s", body, tl.PROPERTIES, tl.ITEM_PATH)[0]["IconPixmap"].value
 
     idle = icon()
-    desk.tray._set_state(State.RECORDING)
-    assert icon() != idle
+    desk.menu.show(State.RECORDING, "")
+    assert icon() != idle and "NewIcon" in desk.sent
     width, height, data = idle[0]
     assert len(data) == width * height * 4
 
 
-def test_menu_lists_every_entry():
-    _, (_, _, children) = Desk().call("GetLayout", "iias", [0, -1, []])
-    ids = [child.value[0] for child in children]
-    assert len(ids) == len(set(ids)) == 9 + len(KEYS) + len(tl.ui.FILE_ITEMS)
+def test_every_item_is_an_entry(desk):
+    entries = desk.layout()
+    view = desk.menu.view().items
+    assert [i for i, _, _ in entries] == list(range(1, len(view) + 1))
+    shown = [props["label"].value for _, props, _ in entries if "label" in props]
+    assert shown == labels(view)
+    lines = [props for _, props, _ in entries if "type" in props]
+    assert len(lines) == 4 and all(p["type"].value == "separator" for p in lines)
 
 
-def test_menu_follows_the_dictation():
-    desk = Desk()
-    assert desk.prop(tl.TOGGLE, "label") == "Start dictation (Ctrl+Alt+J)"
-    desk.tray._set_state(State.RECORDING)
-    assert desk.prop(tl.TOGGLE, "label") == "Stop dictation (Ctrl+Alt+J)"
-    desk.tray._set_state(State.TRANSCRIBING)
-    assert desk.prop(tl.TOGGLE, "enabled") is False
-    desk.tray._set_result(tl.ui.RESULTS["copied"])
-    desk.tray._set_state(State.IDLE)
-    assert desk.prop(tl.STATUS_LINE, "label") == "Copied — press Ctrl+V to paste"
+def test_entries_show_state_and_checkmarks(desk):
+    toggle = desk.entry(desk.menu.view().items[1].label)
+    assert desk.prop(toggle, "enabled") is True
+    desk.menu.show(State.RECORDING, "")  # the first redraw sends the whole layout
+    desk.menu.show(State.TRANSCRIBING, "")  # the same entries: only what changed in them
+    assert desk.prop(toggle, "enabled") is False
+    assert desk.sent[-2:] == ["NewIcon", "ItemsPropertiesUpdated"]
+    auto_type = desk.entry("Type for me")
+    assert desk.prop(auto_type, "toggle-type") == "checkmark"
+    assert desk.prop(auto_type, "toggle-state") == 0
+    desk.click(auto_type)
+    assert desk.prop(auto_type, "toggle-state") == 1
 
 
-def test_setting_checkmarks(monkeypatch):
-    desk = Desk()
-    monkeypatch.setattr(desk.tray._loop, "run_in_executor", lambda _, job: None)
-
-    def states():
-        return [desk.prop(i, "toggle-state") for i in tl.SETTINGS]
-
-    assert states() == [0, 0, 0, 1]
-    assert not desk.prop(PHRASE_MODE, "enabled")
-    desk.click(AUTO_TYPE)
-    assert desk.prop(PHRASE_MODE, "enabled")
-    desk.click(PHRASE_MODE)
-    desk.click(HISTORY)
-    desk.click(START_AT_LOGIN)
-    assert states() == [1, 1, 1, 0]
-    assert desk.saved == {
-        "output": "type",
-        "phrase_mode": True,
-        "history": True,
-        "start_at_login": False,
-    }
+def test_clicking_runs_the_item_but_not_a_disabled_one(desk, monkeypatch):
+    desk.click(desk.entry("Edit vocabulary…"))
+    desk.menu.show(State.TRANSCRIBING, "")
+    desk.click(2)  # the toggle, now greyed out
+    assert desk.menu.service.calls == ["vocabulary"]
 
 
-def test_turning_on_auto_type_explains_what_it_needs(monkeypatch):
-    desk, jobs = Desk(), []
-    monkeypatch.setattr(desk.tray._loop, "run_in_executor", lambda _, job: jobs.append(job))
-    desk.click(AUTO_TYPE)
-    desk.click(AUTO_TYPE)  # off again: nothing to explain
-    assert jobs == [tl.notify_linux.explain_typing]
-
-
-def test_menu_shows_a_shortcut_changed_in_gnome():
-    desk = Desk()
-    desk.keys = "<cmd>+d"
-    desk.call("AboutToShow", "i", [0])
-    assert desk.prop(tl.TOGGLE, "label") == "Start dictation (Super+D)"
-
-
-def test_change_shortcut_asks_and_tells_gnome(monkeypatch):
-    desk, asked, told = Desk(), [], []
-    answers = iter(["ctrl+shift+k", "ctrl+esc", None])
-    monkeypatch.setattr(tl.notify_linux, "ask", lambda *a: asked.append(a) or next(answers))
-    monkeypatch.setattr(tl.notify_linux, "tell", lambda *a: told.append(a))
-    monkeypatch.setattr(desk.tray._loop, "call_soon_threadsafe", lambda job: job())
-    desk.tray.ask_for_shortcut()
-    assert asked[0] == (tl.ui.ASK_TITLE, tl.ui.ASK_TEXT, "ctrl+alt+j")
-    assert desk.keys == "<ctrl>+<shift>+k"
-    assert desk.prop(tl.TOGGLE, "label") == "Start dictation (Ctrl+Shift+K)"
-    desk.tray.ask_for_shortcut()  # a key Jargon can't use
-    assert told[0][0] == tl.ui.REJECTED and desk.keys == "<ctrl>+<shift>+k"
-    desk.tray.ask_for_shortcut()  # cancelled
-    assert len(told) == 1 and desk.keys == "<ctrl>+<shift>+k"
-
-
-def test_quit():
-    desk = Desk()
-    desk.click(tl.QUIT)
-    assert desk.tray._quit.is_set()
-
-
-def test_recent_menu_lists_dictations_and_copies_one(monkeypatch):
-    from datetime import datetime
-
-    desk = Desk()
-    monkeypatch.setattr(desk.tray._loop, "run_in_executor", lambda _, job, *args: job(*args))
-    assert desk.prop(tl.RECENT, "enabled") is False
-    desk.tray._set_recent(
+def test_recent_is_a_submenu(desk):
+    recent = desk.entry("Recent")
+    assert desk.prop(recent, "children-display") == "submenu"
+    desk.menu.show_history(
         [(datetime(2026, 1, 1, 9, 41), "second"), (datetime(2026, 1, 1, 9, 40), "first")]
     )
-    _, (_, _, children) = desk.call("GetLayout", "iias", [0, -1, []])
-    recent = next(c.value for c in children if c.value[0] == tl.RECENT)
-    assert [k.value[1]["label"].value for k in recent[2]] == ["09:41  second", "09:40  first"]
-    assert desk.prop(tl.RECENT, "enabled") is True
-    desk.click(tl.FIRST_RECENT + 1)
-    assert desk.copied == ["first"]
+    assert desk.sent[-1] == "LayoutUpdated"  # the desktop reads the menu again
+    [kids] = [kids for i, _, kids in desk.layout() if i == recent]
+    assert [k.value[1]["label"].value for k in kids] == ["09:41  second", "09:40  first"]
+    assert [k.value[0] for k in kids] == [tl.FIRST_CHILD, tl.FIRST_CHILD + 1]
+    desk.click(tl.FIRST_CHILD + 1)
+    assert desk.menu.service.calls == [("copy", "first")]
 
 
-def test_file_items_open_their_files(monkeypatch):
-    desk = Desk()
-    monkeypatch.setattr(desk.tray._loop, "run_in_executor", lambda _, job, *args: job(*args))
-    [entry] = [i for i, label in tl.FILES.items() if label == tl.ui.EDIT_VOCABULARY]
-    assert desk.prop(entry, "label") == "Edit vocabulary…"
-    desk.click(entry)
-    assert desk.opened == [tl.ui.EDIT_VOCABULARY]
+def test_opening_the_menu_reads_the_shortcut_again(desk):
+    desk.menu.keys["hotkey"] = "<cmd>+d"
+    desk.call("AboutToShow", "i", [0])
+    assert desk.prop(2, "label") == "Start dictation (Super+D)"
+
+
+def test_quit(desk):
+    desk.click(desk.entry("Quit Jargon"))
+    assert desk.tray._quit.is_set()

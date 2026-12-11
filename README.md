@@ -315,9 +315,10 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `translator.py` | The optional translator (versorMT-EU10 in NumPy) |
 | `optional.py` | Downloading and removing the optional models |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
-| `menubar_macos.py` | macOS menu-bar icon |
-| `tray_windows.py` | Windows system-tray icon |
-| `tray_linux.py` | Linux top-bar icon |
+| `menu.py` | The menu, described once: its items and what they do |
+| `menubar_macos.py` | Draws it in the macOS menu bar (AppKit) |
+| `tray_windows.py` | Draws it in the Windows system tray (pystray) |
+| `tray_linux.py` | Draws it in the Linux top bar (D-Bus) |
 | `ui.py` | The pictures and wording all three menus share |
 | `notify_linux.py` | Linux pop-ups |
 

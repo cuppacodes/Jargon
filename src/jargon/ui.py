@@ -38,22 +38,8 @@ EDIT_VOCABULARY = "Edit vocabulary…"
 EDIT_STYLES = "Edit styles…"
 CUSTOM_INSTRUCTIONS = "Custom instructions…"  # the default style, in the same file
 OPEN_NOTES = "Open notes folder"
-DOWNLOAD_SMALL = "Download rewriter: faster (0.55 GB)…"
-DOWNLOAD_LARGE = "Download rewriter: better (1.5 GB)…"
-DOWNLOAD_TRANSLATOR = "Download translator (90 MB)…"
+PERMISSIONS = "Permissions…"  # macOS only
 DOWNLOAD, REMOVE = "Download", "Remove"
-DOWNLOAD_ITEMS = [DOWNLOAD_SMALL, DOWNLOAD_LARGE, DOWNLOAD_TRANSLATOR]  # labels change
-# Items that open the user's own files or fetch an optional model, in menu order; each menu
-# calls on_open(item).
-FILE_ITEMS = [
-    CUSTOM_INSTRUCTIONS,
-    EDIT_STYLES,
-    EDIT_VOCABULARY,
-    OPEN_NOTES,
-    DOWNLOAD_SMALL,
-    DOWNLOAD_LARGE,
-    DOWNLOAD_TRANSLATOR,
-]
 REWRITER_TEXT = (
     "Styles with an instruction (in styles.toml) are rewritten on this computer by Qwen3.5 "
     "{size} (Apache 2.0 licence), a {download} download. Nothing is sent anywhere."

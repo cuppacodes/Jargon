@@ -1,0 +1,178 @@
+"""The menu every system shows, tested once with a fake screen."""
+
+from datetime import datetime
+
+from fakes import FakeScreen, find, labels, make_menu
+
+from jargon import ui
+from jargon.daemon import State
+from jargon.hotkey import describe, friendly
+
+KEYS = describe("<ctrl>+<alt>+j")
+
+
+def test_the_menu_in_order():
+    menu = make_menu()
+    assert labels(menu.view().items) == [
+        f"Ready — press {KEYS} to dictate",
+        f"Start dictation ({KEYS})",
+        "Recent",
+        "Type for me",
+        "Type as I pause (may be less accurate)",
+        "Keep recent dictations",
+        "Start at login",
+        "Custom instructions…",
+        "Edit styles…",
+        "Edit vocabulary…",
+        "Open notes folder",
+        "Download rewriter: faster (0.55 GB)…",
+        "Download rewriter: better (1.5 GB)…",
+        "Download translator (90 MB)…",
+        "Change shortcut…",
+        "Quit Jargon",
+    ]
+    assert sum(item.line for item in menu.view().items) == 4
+
+
+def test_only_a_system_that_asks_permission_has_permissions():
+    class Mac(FakeScreen):
+        asks_permission = True
+
+    menu = make_menu(Mac)
+    find(menu, ui.PERMISSIONS).run()
+    assert menu.screen.explained == [True]
+    assert ui.PERMISSIONS not in labels(make_menu().view().items)
+
+
+def test_the_menu_follows_the_dictation():
+    menu = make_menu()
+    toggle = lambda: menu.view().items[1]  # noqa: E731
+    menu.show(State.RECORDING, "email")
+    assert menu.view().status == f"Recording (email)… press {KEYS} to stop"
+    assert toggle().label == f"Stop dictation ({KEYS})" and toggle().enabled
+    menu.show(State.TRANSCRIBING, "email")
+    assert not toggle().enabled
+    menu.show_result("copied")
+    menu.show(State.IDLE, "email")
+    assert menu.view().status == ui.RESULTS["copied"]
+    menu.show(State.RECORDING, "default")  # a new recording clears the last result
+    assert menu.view().status.startswith("Recording…")
+    assert menu.screen.redraws == 5
+
+
+def test_items_do_what_they_say():
+    menu = make_menu()
+    for label in ("Start dictation", "Custom instructions…", "Edit vocabulary…"):
+        [item] = [i for i in menu.view().items if i.label.startswith(label)]
+        item.run()
+    find(menu, "Open notes folder").run()
+    find(menu, "Download translator (90 MB)…").run()
+    find(menu, "Quit Jargon").run()
+    assert menu.service.calls == [
+        "toggle",
+        "styles",
+        "vocabulary",
+        "notes",
+        ("download", "translator"),
+    ]
+    assert menu.screen.quit_called and find(menu, "Quit Jargon").key == "q"
+
+
+def test_download_items_follow_the_service():
+    menu = make_menu()
+    menu.service.status["large"] = 42
+    menu.service.status["translator"] = "installed"
+    menu.refresh()
+    downloading = find(menu, "Downloading rewriter: better… 42%")
+    assert not downloading.enabled
+    assert find(menu, "Remove translator (90 MB)…").enabled
+
+
+def test_recent_lists_dictations_and_copies_one():
+    menu = make_menu()
+    recent = find(menu, "Recent")
+    assert recent.children == () and not recent.enabled
+    menu.show_history(
+        [(datetime(2026, 1, 1, 9, 41), "second"), (datetime(2026, 1, 1, 9, 40), "first")]
+    )
+    recent = find(menu, "Recent")
+    assert labels(recent.children) == ["09:41  second", "09:40  first"] and recent.enabled
+    recent.children[1].run()
+    assert menu.service.calls == [("copy", "first")]
+
+
+def test_settings_have_checkmarks_and_save():
+    menu = make_menu()
+
+    def states():
+        return [i.checked for i in menu.view().items if i.checked is not None]
+
+    assert states() == [False, False, False, True]
+    assert not find(menu, "Type as I pause (may be less accurate)").enabled
+    find(menu, "Type for me").run()
+    assert find(menu, "Type as I pause (may be less accurate)").enabled
+    assert menu.screen.explained == [False]  # what typing needs
+    for label in ("Type as I pause (may be less accurate)", "Keep recent dictations"):
+        find(menu, label).run()
+    find(menu, "Start at login").run()
+    assert states() == [True, True, True, False]
+    assert menu.saved == {
+        "output": "type",
+        "phrase_mode": True,
+        "history": True,
+        "start_at_login": False,
+    }
+    find(menu, "Type for me").run()  # off again: nothing more to explain
+    assert menu.screen.explained == [False]
+
+
+def test_change_shortcut():
+    menu = make_menu()
+    menu.screen.answers = ["ctrl+shift+k", "ctrl+esc", None]
+    find(menu, "Change shortcut…").run()
+    assert (
+        menu.screen.asked == [friendly("<ctrl>+<alt>+j")]
+        and menu.keys["hotkey"] == "<ctrl>+<shift>+k"
+    )
+    assert menu.view().shortcut == describe("<ctrl>+<shift>+k")
+    find(menu, "Change shortcut…").run()  # a key Jargon can't use
+    find(menu, "Change shortcut…").run()  # cancelled
+    assert len(menu.screen.told) == 1 and menu.keys["hotkey"] == "<ctrl>+<shift>+k"
+
+
+def test_a_shortcut_the_system_refuses_is_reported():
+    menu = make_menu()
+
+    def refuse(hotkey):
+        raise RuntimeError("GNOME said no")
+
+    menu._change_hotkey = refuse
+    menu.screen.answers = ["ctrl+shift+k"]
+    find(menu, "Change shortcut…").run()
+    assert menu.screen.told == ["GNOME said no"] and menu.view().shortcut == KEYS
+
+
+def test_a_shortcut_changed_elsewhere_shows_when_the_menu_opens():
+    menu = make_menu()
+    menu.keys["hotkey"] = "<cmd>+d"
+    assert menu.view().shortcut == KEYS  # not read until the menu opens
+    menu.reread_hotkey()
+    assert menu.view().shortcut == describe("<cmd>+d") and menu.screen.redraws == 1
+    menu.reread_hotkey()
+    assert menu.screen.redraws == 1
+
+
+def test_no_shortcut():
+    menu = make_menu(hotkey="")
+    assert menu.view().status == "Ready" and menu.view().items[1].label == "Start dictation"
+    menu.screen.answers = [None]
+    find(menu, "Change shortcut…").run()
+    assert menu.screen.asked == [friendly("<ctrl>+<alt>+j")]
+
+
+def test_what_the_service_asks_goes_to_the_screen():
+    menu, ran = make_menu(), []
+    menu.inform("Done", "")
+    assert menu.confirm("Remove?", "", "Remove")
+    menu.call_on_main(ran.append, 1)
+    assert menu.screen.informed == ["Done"] and ran == [1]

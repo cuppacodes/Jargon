@@ -15,9 +15,11 @@ def test_rewriting_has_a_status_and_colour():
     assert len(set(ui.COLOURS.values())) == len(State)
 
 
-def test_download_items_are_in_every_menu():
-    from jargon import ui
+def test_download_items_name_their_size():
+    from jargon import optional, ui
 
-    downloads = [ui.DOWNLOAD_SMALL, ui.DOWNLOAD_LARGE, ui.DOWNLOAD_TRANSLATOR]
-    assert all(item in ui.FILE_ITEMS for item in downloads)
-    assert "0.55 GB" in ui.DOWNLOAD_SMALL and "1.5 GB" in ui.DOWNLOAD_LARGE
+    assert [ui.model_item(m.name, m.size, "absent")[0] for m in optional.MODELS.values()] == [
+        "Download rewriter: faster (0.55 GB)…",
+        "Download rewriter: better (1.5 GB)…",
+        "Download translator (90 MB)…",
+    ]

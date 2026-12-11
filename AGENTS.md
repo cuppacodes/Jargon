@@ -88,9 +88,13 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   2 s (on macOS they are registered on the main thread). Any mistake, including a hotkey
   clash, makes every style plain and shows the reason in the menu. Names are short because
   Linux sends `style NAME` over the 64-byte IPC line; GNOME gets a `jargon-style-NAME` binding.
-- **Same app everywhere.** The three menus have the same items, wording (`ui.py`), icons and
-  "Change shortcut…" box (native on each: an alert on macOS, zenity on Linux, tkinter on
-  Windows). Only macOS has "Permissions…", because only macOS needs one. Keep them in step.
+- **Same app everywhere.** The menu is described once, in `menu.py` (items, what they do,
+  the "Change shortcut…" flow), with wording and icons in `ui.py`. Each system only draws it
+  and shows its own boxes (an alert on macOS, zenity on Linux, tkinter on Windows). Only macOS
+  has "Permissions…" (`asks_permission`). A test reads all three screens' source to check they
+  have every method a `Screen` needs, so Windows is checked too.
+- **Tests never download.** `tests/conftest.py` makes `snapshot_download` fail. A test once
+  fetched the real translator because `optional.MODELS` held the function it had replaced.
 - **macOS keyboard layout.** Reading it off the main thread crashes the app now and then
   (`dispatch_assert_queue_fail`). pynput's `Controller()` reads it, so `make_output` creates it
   early, on the main thread.

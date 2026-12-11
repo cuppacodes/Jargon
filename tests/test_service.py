@@ -84,16 +84,16 @@ def test_choosing_from_recent_copies(service):
 
 
 def test_edit_vocabulary_creates_the_file_with_examples(service, monkeypatch, tmp_path):
-    from jargon import editing, pipeline, ui
+    from jargon import editing, pipeline
 
     shown = []
     monkeypatch.setattr(pipeline, "vocabulary_file", lambda: tmp_path / "jargon" / "vocabulary.txt")
     monkeypatch.setattr(editing, "show", shown.append)
-    service.open_file(ui.EDIT_VOCABULARY)
+    service.edit_vocabulary()
     path = tmp_path / "jargon" / "vocabulary.txt"
     assert shown == [path] and path.read_text().startswith("# Jargon vocabulary")
     path.write_text("Kubernetes\n")
-    service.open_file(ui.EDIT_VOCABULARY)  # an existing file is left as it is
+    service.edit_vocabulary()  # an existing file is left as it is
     assert path.read_text() == "Kubernetes\n"
 
 
@@ -128,12 +128,12 @@ def test_note_command_starts_a_note(service, monkeypatch):
 
 
 def test_open_notes_folder_makes_it(service, monkeypatch, tmp_path):
-    from jargon import editing, ui
+    from jargon import editing
 
     shown = []
     monkeypatch.setattr(editing, "show", shown.append)
     service.notes_folder = str(tmp_path / "notes")
-    service.open_file(ui.OPEN_NOTES)
+    service.open_notes()
     assert shown == [tmp_path / "notes"] and (tmp_path / "notes").is_dir()
 
 
@@ -266,15 +266,15 @@ def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypa
 def test_downloads_ask_first(service, monkeypatch):
     import threading
 
-    from jargon import rewriter, translator, ui
+    from jargon import rewriter, translator
 
     fetched, asked, shown = [], [], service.menu.informed
     monkeypatch.setattr(rewriter, "download", lambda size: fetched.append(size.name))
     monkeypatch.setattr(translator, "download", lambda: fetched.append("translator"))
     service.menu.answer = lambda title, text, yes: asked.append(text) or len(asked) > 1
-    service.open_file(ui.DOWNLOAD_TRANSLATOR)  # the first box is cancelled
-    service.open_file(ui.DOWNLOAD_TRANSLATOR)
-    service.open_file(ui.DOWNLOAD_LARGE)
+    service.download("translator")  # the first box is cancelled
+    service.download("translator")
+    service.download("large")
     for thread in threading.enumerate():
         if thread is not threading.current_thread() and thread.name != "MainThread":
             thread.join(timeout=3)
@@ -315,9 +315,9 @@ def test_linux_question_box(monkeypatch):
 def test_download_items_show_progress_then_offer_removal(service, monkeypatch):
     import threading
 
-    from jargon import optional, ui
+    from jargon import optional
 
-    model = optional.MODELS[ui.DOWNLOAD_TRANSLATOR]
+    model = optional.MODELS["translator"]
     release, labels, asked = threading.Event(), [], []
 
     def fetch():
@@ -326,23 +326,23 @@ def test_download_items_show_progress_then_offer_removal(service, monkeypatch):
         release.wait(3)
 
     monkeypatch.setattr(
-        optional, "MODELS", {model.item: optional.Model(**{**model.__dict__, "fetch": fetch})}
+        optional, "MODELS", {model.key: optional.Model(**{**model.__dict__, "fetch": fetch})}
     )
-    service.menu.refresh = lambda: labels.append(service.model_item(model.item))
+    service.menu.refresh = lambda: labels.append(service.model_item(model.key))
     service.menu.answer = lambda title, text, yes: asked.append((title, yes)) or True
-    assert service.model_item(model.item) == ("Download translator (90 MB)…", True)
-    service.open_file(model.item)
-    assert service.model_item(model.item) == ("Downloading translator… 0%", False)
-    service.open_file(model.item)  # chosen again while downloading: nothing happens
+    assert service.model_item(model.key) == ("Download translator (90 MB)…", True)
+    service.download(model.key)
+    assert service.model_item(model.key) == ("Downloading translator… 0%", False)
+    service.download(model.key)  # chosen again while downloading: nothing happens
     release.set()
     for thread in threading.enumerate():
         if thread is not threading.current_thread() and thread.name != "MainThread":
             thread.join(timeout=3)
-    assert service.model_item(model.item) == ("Remove translator (90 MB)…", True)
-    service.open_file(model.item)
+    assert service.model_item(model.key) == ("Remove translator (90 MB)…", True)
+    service.download(model.key)
     assert asked == [("Download the translator?", "Download"), ("Remove the translator?", "Remove")]
     assert not model.folder().exists()
-    assert service.model_item(model.item)[0] == "Download translator (90 MB)…"
+    assert service.model_item(model.key)[0] == "Download translator (90 MB)…"
 
 
 def test_progress_counts_what_is_on_disk(tmp_path):
@@ -350,7 +350,7 @@ def test_progress_counts_what_is_on_disk(tmp_path):
 
     model = optional.Model(
         **{
-            **optional.MODELS["Download translator (90 MB)…"].__dict__,
+            **optional.MODELS["translator"].__dict__,
             "folder": lambda: tmp_path / "m",
             "bytes": 1000,
         }
@@ -393,22 +393,24 @@ def test_a_broken_vocabulary_file_gives_plain_text(service, monkeypatch, tmp_pat
 
 
 @pytest.mark.parametrize(
-    "module, name",
-    [("menubar_macos", "MenuBar"), ("tray_linux", "Tray"), ("tray_windows", "Tray")],
+    "contract, module, name",
+    [
+        ("service.Menu", "menu", "Menu"),
+        ("menu.Screen", "menubar_macos", "MenuBar"),
+        ("menu.Screen", "tray_linux", "Tray"),
+        ("menu.Screen", "tray_windows", "Tray"),
+    ],
 )
-def test_every_menu_has_what_the_service_asks_for(module, name):
-    """Read from the source, so all three are checked on any system."""
+def test_every_part_has_what_is_asked_of_it(contract, module, name):
+    """Read from the source, so the three systems' menus are checked on any system."""
     import ast
     from pathlib import Path
 
-    from jargon import service
+    folder = Path(__file__).parent.parent / "src" / "jargon"
 
-    def methods(path, cls):
-        [found] = [
-            node
-            for node in ast.walk(ast.parse(Path(path).read_text()))
-            if isinstance(node, ast.ClassDef) and node.name == cls
-        ]
+    def methods(module, cls):
+        tree = ast.parse((folder / f"{module}.py").read_text())
+        [found] = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == cls]
         return {
             node.name: [a.arg for a in node.args.args]
             + ([f"*{node.args.vararg.arg}"] if node.args.vararg else [])
@@ -416,7 +418,7 @@ def test_every_menu_has_what_the_service_asks_for(module, name):
             if isinstance(node, ast.FunctionDef)
         }
 
-    wanted = methods(service.__file__, "Menu")
-    menu = methods(Path(service.__file__).with_name(f"{module}.py"), name)
+    wanted = methods(*contract.split("."))
+    have = methods(module, name)
     for method, parameters in wanted.items():
-        assert menu.get(method) == parameters, method
+        assert have.get(method) == parameters, method

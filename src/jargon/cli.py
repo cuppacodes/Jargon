@@ -88,6 +88,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     """The packaged app: sets itself up, then runs like the daemon plus a menu-bar/tray icon."""
     _setup_logging()
     from jargon import autosetup
+    from jargon.menu import Menu
     from jargon.settings import Settings
 
     autosetup.run(config.port, config.start_at_login)
@@ -111,52 +112,26 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
         service.listen_for_hotkeys(settings.config.types)
         cfg.save({"hotkey": hotkey})
 
+    hotkey, change = (lambda: service.hotkey), change_hotkey
     if cfg.IS_MACOS:
-        from jargon.menubar_macos import MenuBar
+        from jargon.menubar_macos import MenuBar as Screen
+    elif cfg.IS_LINUX:  # the shortcut is GNOME's, and may be changed there
+        from jargon.tray_linux import Tray as Screen
 
-        ui = MenuBar(
-            config.hotkey,
-            on_toggle=service.daemon.toggle,
-            on_change_hotkey=change_hotkey,
-            settings=settings,
-            on_copy=service.copy,
-            on_open=service.open_file,
-            label_for=service.model_item,
-        )
-    elif cfg.IS_LINUX:
-        from jargon.hotkey import describe
-        from jargon.notify_linux import announce
-        from jargon.tray_linux import Tray
-
-        ui = Tray(
-            autosetup.gnome_shortcut,
-            on_toggle=service.daemon.toggle,
-            on_change_hotkey=autosetup.set_gnome_shortcut,
-            settings=settings,
-            on_copy=service.copy,
-            on_open=service.open_file,
-            label_for=service.model_item,
-        )
-        shortcut = autosetup.gnome_shortcut()
-        announce(describe(shortcut) if shortcut else "")
+        hotkey, change = autosetup.gnome_shortcut, autosetup.set_gnome_shortcut
     else:
-        from jargon.tray_windows import Tray
+        from jargon.tray_windows import Tray as Screen
+    menu = Menu(service, settings, hotkey, change, Screen)
+    if cfg.IS_LINUX:
+        from jargon.notify_linux import announce
 
-        ui = Tray(
-            config.hotkey,
-            on_toggle=service.daemon.toggle,
-            on_change_hotkey=change_hotkey,
-            settings=settings,
-            on_copy=service.copy,
-            on_open=service.open_file,
-            label_for=service.model_item,
-        )
-    service.menu = ui
+        announce(menu.view().shortcut)
+    service.menu = menu
     service.listen_for_hotkeys(config.types)
     service.watch_styles(lambda: settings.config.types)
     threading.Thread(target=service.server.serve_forever, daemon=True).start()
     try:
-        ui.run()  # the menu-bar/tray event loop must own the main thread
+        menu.run()  # the menu-bar/tray event loop must own the main thread
     finally:
         service.server.shutdown()
         service.close()

@@ -12,7 +12,7 @@ from jargon import rewriter, translator, ui
 
 @dataclass(frozen=True)
 class Model:
-    item: str  # its menu item, one of ui.FILE_ITEMS
+    key: str  # "small", "large" or "translator", as in `jargon download`
     name: str  # e.g. "rewriter: faster"
     what: str  # "rewriter" or "translator": what a style needs
     size: str
@@ -23,9 +23,9 @@ class Model:
     text: str  # said before downloading
 
 
-def _rewriter(item: str, size: rewriter.Size, name: str, params: str, bytes_: int) -> Model:
+def _rewriter(key: str, size: rewriter.Size, name: str, params: str, bytes_: int) -> Model:
     return Model(
-        item,
+        key,
         f"rewriter: {name}",
         "rewriter",
         size.size,
@@ -38,19 +38,20 @@ def _rewriter(item: str, size: rewriter.Size, name: str, params: str, bytes_: in
 
 
 MODELS = {
-    m.item: m
+    m.key: m
     for m in (
-        _rewriter(ui.DOWNLOAD_SMALL, rewriter.SMALL, "faster", "0.8B", 571_000_000),
-        _rewriter(ui.DOWNLOAD_LARGE, rewriter.LARGE, "better", "2B", 1_564_000_000),
+        _rewriter("small", rewriter.SMALL, "faster", "0.8B", 571_000_000),
+        _rewriter("large", rewriter.LARGE, "better", "2B", 1_564_000_000),
         Model(
-            ui.DOWNLOAD_TRANSLATOR,
+            "translator",
             "translator",
             "translator",
             translator.SIZE,
             93_500_000,
-            translator.folder,
-            translator.installed,
-            translator.download,
+            # Looked up when called, so tests can replace them.
+            lambda: translator.folder(),
+            lambda: translator.installed(),
+            lambda: translator.download(),
             ui.TRANSLATOR_TEXT,
         ),
     )
