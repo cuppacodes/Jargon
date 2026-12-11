@@ -61,6 +61,7 @@ class Config:
     note_hotkey: str = "<ctrl>+<alt>+n"  # dictates to a new note
     read_hotkey: str = "<ctrl>+<alt>+r"  # reads the selection aloud, or stops reading
     read_voice: str = "p286"  # speaker.VOICES
+    read_speed: float = 1.0  # 0.5 to 2: faster or slower at the same pitch
     # Any hotkey may be a gesture: "double ctrl+alt+j", "triple …" or "hold …" (not on Linux).
     tap_seconds: float = 0.3  # the longest pause between the taps of a double or triple tap
     hold_seconds: float = 0.5  # how long a hold is
@@ -120,10 +121,12 @@ def load(path: Path | None = None) -> Config:
 
     if config.read_voice not in VOICES:
         raise ConfigError(f"{path}: 'read_voice' must be one of {', '.join(VOICES)}")
+    if not 0.5 <= config.read_speed <= 2:
+        raise ConfigError(f"{path}: 'read_speed' must be from 0.5 to 2")
     return config
 
 
-def save(updates: dict[str, str | int | bool], path: Path | None = None) -> None:
+def save(updates: dict[str, str | int | float | bool], path: Path | None = None) -> None:
     """Change settings in the config file, keeping the others."""
     path = path or config_dir() / "config.toml"
     raw = tomllib.loads(path.read_text()) if path.exists() else {}
@@ -132,9 +135,9 @@ def save(updates: dict[str, str | int | bool], path: Path | None = None) -> None
     path.write_text("".join(f"{key} = {_toml_value(value)}\n" for key, value in raw.items()))
 
 
-def _toml_value(value: str | int | bool) -> str:
+def _toml_value(value: str | int | float | bool) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, int):
+    if isinstance(value, int | float):
         return str(value)
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'

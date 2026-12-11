@@ -270,15 +270,24 @@ def test_the_faster_rewriter_can_be_chosen_once_both_are_downloaded():
 
 
 def read_aloud(menu):
-    return find(menu, ui.READ_ALOUD).children
+    """The Read aloud submenu without its lines: read, two voices, five speeds, download."""
+    return [item for item in find(menu, ui.READ_ALOUD).children if not item.line]
 
 
 def test_read_aloud_waits_for_its_download():
     menu = make_menu()
-    read, man, woman, download = read_aloud(menu)
+    read, man, woman, *speeds, download = read_aloud(menu)
     assert read.label == f"Read selection ({describe('<ctrl>+<alt>+r')})" and not read.enabled
     assert [man.label, woman.label] == ["Newcastle man", "Newcastle woman"]
     assert not man.enabled and man.checked and not woman.checked
+    assert [s.label for s in speeds] == [
+        "0.75× speed",
+        "Normal speed",
+        "1.25× speed",
+        "1.5× speed",
+        "2× speed",
+    ]
+    assert [s.checked for s in speeds] == [False, True, False, False, False]
     assert download.label == "Download read-aloud model (145 MB)…"
     download.run()
     assert menu.service.calls == [("download", "reader")]
@@ -291,11 +300,13 @@ def test_read_aloud_reads_and_chooses_its_voice(tmp_path):
     for name in downloads.READER.files:
         (downloads.READER.folder() / name).write_bytes(b"")
     menu = make_menu()
-    read, _, woman, _ = read_aloud(menu)
+    read, _, woman, *speeds, _ = read_aloud(menu)
     read.run()
     woman.run()
+    speeds[3].run()
     assert menu.service.calls == ["read"]
     assert menu._settings.config.read_voice == "p269"
-    assert read_aloud(menu)[2].checked
+    assert menu.saved == {"read_voice": "p269", "read_speed": 1.5}
+    assert read_aloud(menu)[2].checked and read_aloud(menu)[6].checked
     menu.service.reader.reading = True
     assert read_aloud(menu)[0].label.startswith("Stop reading")

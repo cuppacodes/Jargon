@@ -83,3 +83,14 @@ def test_read_voice_must_be_one_of_the_voices(tmp_path):
     assert load(write(tmp_path, 'read_voice = "p269"\n')).read_voice == "p269"
     with pytest.raises(ConfigError, match="read_voice"):
         load(write(tmp_path, 'read_voice = "alba"\n'))
+
+
+def test_read_speed_is_kept_in_range_and_saved(tmp_path):
+    from jargon.config import save
+
+    path = write(tmp_path, "read_speed = 2\n")
+    assert load(path).read_speed == 2
+    save({"read_speed": 1.25}, path)
+    assert load(path).read_speed == 1.25
+    with pytest.raises(ConfigError, match="read_speed"):
+        load(write(tmp_path, "read_speed = 3.0\n"))

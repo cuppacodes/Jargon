@@ -151,7 +151,8 @@ phone-quality headset, can make it cut more of you (15% in a simulation); if tha
 sentence by sentence, starting within a fraction of a second. If nothing is selected it reads
 the clipboard. Start dictating while it reads and it pauses, then carries on after. In the
 menu's **Read aloud**, choose **Download read-aloud model** (145 MB) first, and pick the voice:
-**Newcastle man** or **Newcastle woman**. It runs on your computer, about 6 times faster than
+**Newcastle man** or **Newcastle woman**, and the speed: 0.75× to 2× (any speed from 0.5 to 2
+in `config.toml`), at the same pitch, from your next reading. It runs on your computer, about 6 times faster than
 real time on an Apple M-series Mac, with 340 MB of memory, which it frees after 10 idle minutes.
 
 How it gets the selection: Linux reads GNOME's selection directly. macOS and Windows press
@@ -307,6 +308,7 @@ faster_rewriter = false            # with both rewriters downloaded, use the fas
 only_my_voice = false              # silence other voices; set up from the menu first
 read_hotkey = "ctrl+alt+r"         # read the selection aloud, or stop reading
 read_voice = "p286"                # p286 (Newcastle man) or p269 (Newcastle woman)
+read_speed = 1.0                   # 0.5 to 2: faster or slower, at the same pitch
 ```
 
 After changing settings, restart the daemon
@@ -382,6 +384,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `voice.py` | The optional voice filter: voiceprint, learning, silencing other voices |
 | `speaker.py` | The optional read-aloud model (Pocket TTS on onnxruntime), sentence by sentence |
 | `reader.py` | Reading aloud: playing, pausing for dictation, stopping |
+| `stretch.py` | Faster or slower speech at the same pitch (WSOLA), as it streams |
 | `selection.py` | The selected text (or the clipboard), on each system |
 | `downloads.py` | Every model Jargon can download: where from, which files, where to |
 | `idle.py` | Loading a model on first use and unloading it when idle |

@@ -11,6 +11,7 @@ import numpy as np
 
 from jargon.idle import Idle
 from jargon.speaker import SAMPLE_RATE, Speaker
+from jargon.stretch import Stretcher
 
 log = logging.getLogger(__name__)
 
@@ -90,8 +91,9 @@ class Reader:
     def reading(self) -> bool:
         return self._stop is not None
 
-    def toggle(self, text: Callable[[], str], voice: str) -> bool:
-        """Stop the reading under way, or read `text()` aloud. False if there is nothing to read."""
+    def toggle(self, text: Callable[[], str], voice: str, speed: float = 1.0) -> bool:
+        """Stop the reading under way, or read `text()` aloud at `speed` (fixed for this
+        reading). False if there is nothing to read."""
         with self._lock:
             if self._stop is not None:
                 self._stop.set()
@@ -105,7 +107,8 @@ class Reader:
                 return True
             self._stop, self._player = stop, player
         self._on_change(True)
-        threading.Thread(target=self._read, args=(words, voice, stop, player), daemon=True).start()
+        reading = (words, voice, Stretcher(speed), stop, player)
+        threading.Thread(target=self._read, args=reading, daemon=True).start()
         return True
 
     def stop(self) -> None:
@@ -137,9 +140,14 @@ class Reader:
         if player:
             player.play()
 
-    def _read(self, text: str, voice: str, stop: threading.Event, player: Player) -> None:
+    def _read(
+        self, text: str, voice: str, stretch: Stretcher, stop: threading.Event, player: Player
+    ) -> None:
+        def speak(speaker: Speaker) -> None:
+            self._speak(speaker, text, voice, stretch, stop, player)
+
         try:
-            self._model.use(None, lambda speaker: self._speak(speaker, text, voice, stop, player))
+            self._model.use(None, speak)
         except Exception:
             log.exception("Could not read aloud")
         finally:
@@ -149,13 +157,22 @@ class Reader:
             self._on_change(False)
 
     def _speak(
-        self, speaker: Speaker, text: str, voice: str, stop: threading.Event, player: Player
+        self,
+        speaker: Speaker,
+        text: str,
+        voice: str,
+        stretch: Stretcher,
+        stop: threading.Event,
+        player: Player,
     ) -> None:
         for audio in speaker.speak(text, voice, stop):
-            player.add(audio)
+            if len(piece := stretch.add(audio)):
+                player.add(piece)
             self._play_unless_dictating(player)
             while not stop.is_set() and (self._dictating or player.ahead() > AHEAD_SECONDS):
                 stop.wait(0.1)
+        if len(rest := stretch.finish()) and not stop.is_set():
+            player.add(rest)
         while not stop.is_set() and not player.played.wait(0.1):
             pass
 

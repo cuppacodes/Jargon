@@ -103,6 +103,13 @@ def downloaded_text(model: Download) -> str:
 
 READ_ALOUD = "Read aloud"
 VOICE_NAMES = {"p286": "Newcastle man", "p269": "Newcastle woman"}  # speaker.VOICES
+SPEEDS = (0.75, 1.0, 1.25, 1.5, 2.0)  # offered in the menu; config.toml takes 0.5 to 2
+
+
+def speed_label(speed: float) -> str:
+    return "Normal speed" if speed == 1 else f"{speed:g}× speed"
+
+
 NOTHING_TO_READ = "Nothing to read: select some text first"
 
 

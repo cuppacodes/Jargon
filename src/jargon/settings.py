@@ -18,7 +18,7 @@ AUTO_TYPE, PHRASE_MODE, HISTORY, START_AT_LOGIN = KEYS = (
 )
 ONLY_MY_VOICE = "only_my_voice"  # in the Voice filter submenu, not with the others
 FASTER_REWRITER = "faster_rewriter"  # with the rewriters' download items
-READ_VOICE = "read_voice"  # chosen in the Read aloud submenu
+READ_VOICE, READ_SPEED = "read_voice", "read_speed"  # chosen in the Read aloud submenu
 LABELS = {
     FASTER_REWRITER: "Use the faster rewriter",
     ONLY_MY_VOICE: "Hear only my voice",
@@ -34,7 +34,7 @@ class Settings:
     config: cfg.Config
     apply: Callable[[cfg.Config], None]  # how the next dictation is delivered, and history
     set_start_at_login: Callable[[bool], None]  # raises if the system refuses
-    save: Callable[[dict[str, str | int | bool]], None] = cfg.save
+    save: Callable[[dict[str, str | int | float | bool]], None] = cfg.save
 
     def is_on(self, key: str) -> bool:
         config = self.config
@@ -50,8 +50,8 @@ class Settings:
     def is_available(self, key: str) -> bool:
         return key != PHRASE_MODE or self.config.types
 
-    def choose(self, key: str, value: str) -> None:
-        """A setting with a few values, like the read-aloud voice."""
+    def choose(self, key: str, value: str | float) -> None:
+        """A setting with a few values, like the read-aloud voice and speed."""
         self.config = replace(self.config, **{key: value})
         self.apply(self.config)
         self.save({key: value})

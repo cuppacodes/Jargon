@@ -18,6 +18,7 @@ from jargon.settings import (
     KEYS,
     LABELS,
     ONLY_MY_VOICE,
+    READ_SPEED,
     READ_VOICE,
     Settings,
 )
@@ -218,6 +219,17 @@ class Menu:
                 )
                 for name in speaker.VOICES
             ),
+            LINE,
+            *(
+                Item(
+                    ui.speed_label(speed),
+                    lambda speed=speed: self.choose_speed(speed),
+                    enabled=installed,
+                    checked=self._settings.config.read_speed == speed,
+                )
+                for speed in ui.SPEEDS
+            ),
+            LINE,
             self._download(downloads.READER.key),
         )
 
@@ -235,6 +247,11 @@ class Menu:
 
     def choose_voice(self, name: str) -> None:
         self._settings.choose(READ_VOICE, name)
+        self.screen.redraw()
+
+    def choose_speed(self, speed: float) -> None:
+        """From the next reading."""
+        self._settings.choose(READ_SPEED, speed)
         self.screen.redraw()
 
     def learn_voice(self) -> None:

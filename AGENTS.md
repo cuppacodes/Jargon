@@ -88,6 +88,11 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   model's input for its recording (`src/jargon/voices/*.npy`), made with Kyutai's voice copying,
   which is gated behind their terms, so Jargon ships no voice copying. A new model version means
   running the script again (it makes the voices too) and a new release.
+- **Reading speed is stretched afterwards.** Pocket TTS has no speed control, so `stretch.py`
+  (WSOLA: 30 ms windows, nudged up to 7.5 ms to line up) changes the speed at the same pitch
+  as the audio streams. Checked on read-aloud speech: exact lengths at 0.75–2×, and Parakeet
+  heard every word even at 2×. The menu offers 0.75, 1, 1.25, 1.5 and 2; it applies from the
+  next reading.
 - **Reading pauses for dictation.** `Service.plan_for` pauses it before the microphone opens,
   since opening it restarts PortAudio on macOS and Windows (`audio.rescan`); it resumes when the
   dictation is over, or at once if it couldn't start. The selection: GNOME's primary selection

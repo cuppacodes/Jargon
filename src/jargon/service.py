@@ -108,7 +108,7 @@ class Service:
             idle,
             on_change=lambda reading: self.menu.refresh(),
         )
-        self.read_voice = config.read_voice
+        self.read_voice, self.read_speed = config.read_voice, config.read_speed
         if cfg.IS_MACOS:  # reading the selection presses Cmd+C, which must be set up here
             from jargon.output import keyboard
 
@@ -145,7 +145,7 @@ class Service:
         self.normal = Plan(self._output(config), by_phrase=config.types_phrases)
         self.only_my_voice = config.only_my_voice
         self.faster_rewriter = config.faster_rewriter
-        self.read_voice = config.read_voice
+        self.read_voice, self.read_speed = config.read_voice, config.read_speed
         if config.history != self.history.on:
             self.history.turn(config.history)
             self.menu.show_history(self.history.entries())
@@ -178,7 +178,7 @@ class Service:
         if not self.reader.reading and not downloads.READER.installed():
             self.menu.show_result(ui.NEEDS["reader"])
             self.feedback.error()
-        elif not self.reader.toggle(selection.text, self.read_voice):
+        elif not self.reader.toggle(selection.text, self.read_voice, self.read_speed):
             self.menu.show_result(ui.NOTHING_TO_READ)
             self.feedback.error()
 

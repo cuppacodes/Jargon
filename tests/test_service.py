@@ -603,8 +603,8 @@ class FakeReader:
     def __init__(self):
         self.reading, self.calls = False, []
 
-    def toggle(self, text, voice):
-        self.calls.append(("toggle", text(), voice))
+    def toggle(self, text, voice, speed):
+        self.calls.append(("toggle", text(), voice, speed))
         return bool(text())
 
     def pause(self):
@@ -639,10 +639,10 @@ def test_reading_reads_the_selection_in_the_chosen_voice(service, monkeypatch):
 
     _install_reader()
     service.reader = FakeReader()
-    service.apply(Config(history=True, read_voice="p269"))
+    service.apply(Config(history=True, read_voice="p269", read_speed=1.25))
     monkeypatch.setattr(selection, "text", lambda: "Hello there.")
     service.read()
-    assert service.reader.calls == [("toggle", "Hello there.", "p269")]
+    assert service.reader.calls == [("toggle", "Hello there.", "p269", 1.25)]
     monkeypatch.setattr(selection, "text", lambda: "")
     service.read()
     assert service.menu.results == [ui.NOTHING_TO_READ] and service.feedback.errors == 1
