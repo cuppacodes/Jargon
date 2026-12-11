@@ -54,8 +54,8 @@ download step, no terminal.
 | | File | First launch |
 |---|---|---|
 | **macOS** | `Jargon.dmg` | Drag Jargon to Applications and open it. It's unsigned, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. A microphone icon appears in the menu bar. |
-| **Windows** | `Jargon-Setup.exe` | Double-click it. It's unsigned, so Windows SmartScreen may warn you: click **More info → Run anyway**. It installs for your user only (no admin prompt), adds Jargon to the Start menu and to startup, and starts it. A microphone icon appears in the system tray (click **^** next to the clock if it's hidden). Uninstall from **Settings → Apps**. |
-| **Linux** | `Jargon-x86_64.AppImage` | Make it executable (right-click → Properties → *Executable as Program*) and double-click. It adds itself to login items and binds **Ctrl+Alt+J** in GNOME. A pop-up says Jargon is running, and a microphone icon appears in the top bar (plain GNOME, e.g. on NixOS, needs the *AppIndicator* extension for the icon). |
+| **Windows** | `Jargon-Setup.exe` | Double-click it. It's unsigned, so Windows SmartScreen may warn you: click **More info → Run anyway**. It installs for your user only (no admin prompt), adds Jargon to the Start menu, and starts it. A microphone icon appears in the system tray (click **^** next to the clock if it's hidden). Uninstall from **Settings → Apps**. |
+| **Linux** | `Jargon-x86_64.AppImage` | Make it executable (right-click → Properties → *Executable as Program*) and double-click. It binds **Ctrl+Alt+J** in GNOME. A pop-up says Jargon is running, and a microphone icon appears in the top bar (plain GNOME, e.g. on NixOS, needs the *AppIndicator* extension for the icon). |
 
 Press the hotkey (**Ctrl+Option+J** on macOS,
 **Ctrl+Alt+J** on Windows and Linux), speak, press again.
