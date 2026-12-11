@@ -24,7 +24,7 @@ def test_opening_the_app_twice_says_it_is_already_running(monkeypatch):
     shown = []
     monkeypatch.setattr(cli.cfg, "IS_LINUX", True)
     monkeypatch.setattr(cli, "_setup_logging", lambda: None)
-    monkeypatch.setattr(cli, "_Service", port_in_use)
+    monkeypatch.setattr(cli, "Service", port_in_use)
     monkeypatch.setattr(autosetup, "run", lambda port, start_at_login: None)
     monkeypatch.setattr(autosetup, "gnome_shortcut", lambda: "")
     monkeypatch.setattr(notify_linux, "announce", lambda key, already_running: shown.append(key))

@@ -142,6 +142,10 @@ class MenuBar:
         """entries: (time, text) pairs, newest first."""
         AppHelper.callAfter(self._set_recent, list(entries))
 
+    def call_on_main(self, job: Callable[..., None], *args: object) -> None:
+        """Hotkeys are registered with the system on the main thread."""
+        AppHelper.callAfter(job, *args)
+
     def run(self) -> None:
         """Run the macOS event loop on the main thread until Quit."""
         AppHelper.callAfter(self.explain_permissions)

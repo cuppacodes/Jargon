@@ -4,6 +4,7 @@ import pytest
 
 from jargon import audio, cli, feedback, ipc, output, transcriber
 from jargon.config import Config
+from jargon.service import NoMenu, Service
 
 
 class Sound:
@@ -12,6 +13,29 @@ class Sound:
 
     def error(self, wait=False):
         self.errors += 1
+
+
+class Menu(NoMenu):
+    """Keeps what the service asked it to show; answers boxes with answer(title, text, yes)."""
+
+    def __init__(self):
+        self.results, self.history, self.informed, self.refreshes = [], [], [], 0
+        self.answer = lambda title, text, yes: False
+
+    def show_result(self, how):
+        self.results.append(how)
+
+    def show_history(self, entries):
+        self.history.append(entries)
+
+    def refresh(self):
+        self.refreshes += 1
+
+    def inform(self, title, text):
+        self.informed.append(title)
+
+    def confirm(self, title, text, yes):
+        return self.answer(title, text, yes)
 
 
 @pytest.fixture
@@ -25,14 +49,13 @@ def service(monkeypatch):
     )
     monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
     monkeypatch.setattr(ipc, "Server", lambda port, handle: None)
-    s = cli._Service(Config(history=True))
-    s.delivered, s.copied = delivered, copied
+    s = Service(Config(history=True))
+    s.delivered, s.copied, s.menu = delivered, copied, Menu()
     return s
 
 
 def test_again_delivers_the_latest_dictation(service):
-    shown = []
-    service.on_history = shown.append
+    shown = service.menu.history
     service._remember("first")
     service._remember("second")
     assert [text for _, text in shown[-1]] == ["second", "first"]
@@ -46,8 +69,7 @@ def test_again_with_nothing_kept_plays_the_error_sound(service):
 
 
 def test_turning_history_off_forgets_and_updates_the_menu(service):
-    shown = []
-    service.on_history = shown.append
+    shown = service.menu.history
     service._remember("secret")
     service.apply(Config(history=False))
     assert shown[-1] == [] and service.history.latest() is None
@@ -56,8 +78,7 @@ def test_turning_history_off_forgets_and_updates_the_menu(service):
 
 
 def test_choosing_from_recent_copies(service):
-    results = []
-    service.on_output = results.append
+    results = service.menu.results
     service.copy("hello")
     assert service.copied == ["hello"] and results == ["copied"]
 
@@ -88,9 +109,8 @@ def test_vocabulary_is_read_for_each_recording(monkeypatch, tmp_path):
 def test_note_dictation_saves_opens_and_reports(service, monkeypatch, tmp_path):
     from jargon import editing
 
-    shown, results = [], []
+    shown, results = [], service.menu.results
     monkeypatch.setattr(editing, "show", shown.append)
-    service.on_output = results.append
     service.notes_folder = str(tmp_path / "notes")
     assert service._save_note("Remember the milk.") == "note"
     [path] = (tmp_path / "notes").iterdir()
@@ -154,13 +174,12 @@ def test_style_hotkeys_follow_the_file(service, monkeypatch, tmp_path):
     from jargon import hotkey, pipeline
     from jargon.daemon import Job
 
-    heard, jobs, shown = [], [], []
+    heard, jobs, shown = [], [], service.menu.results
     path = tmp_path / "styles.toml"
     monkeypatch.setattr(pipeline, "styles_file", lambda: path)
     monkeypatch.setattr(cli.cfg, "IS_LINUX", False)
     monkeypatch.setattr(hotkey, "listen", lambda keys, types: heard.append(keys) or (lambda: None))
     monkeypatch.setattr(service.daemon, "toggle", jobs.append)
-    service.on_output = shown.append
 
     service.check_styles(False)  # no file: nothing to listen for again
     assert heard == []
@@ -237,8 +256,7 @@ def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypa
 
     _style(monkeypatch, tmp_path, "[formal]\ninstruction = 'Be formal.'\n")
     monkeypatch.setattr(rewriter, "installed", lambda: None)
-    shown = []
-    service.on_output = shown.append
+    shown = service.menu.results
     for _ in range(2):
         service.plan_for(Job(style="formal"))
         service.normal.deliver("hello")
@@ -250,11 +268,10 @@ def test_downloads_ask_first(service, monkeypatch):
 
     from jargon import rewriter, translator, ui
 
-    fetched, asked, shown = [], [], []
+    fetched, asked, shown = [], [], service.menu.informed
     monkeypatch.setattr(rewriter, "download", lambda size: fetched.append(size.name))
     monkeypatch.setattr(translator, "download", lambda: fetched.append("translator"))
-    service.inform = lambda title, text: shown.append(title)
-    service.confirm = lambda title, text, yes: asked.append(text) or len(asked) > 1
+    service.menu.answer = lambda title, text, yes: asked.append(text) or len(asked) > 1
     service.open_file(ui.DOWNLOAD_TRANSLATOR)  # the first box is cancelled
     service.open_file(ui.DOWNLOAD_TRANSLATOR)
     service.open_file(ui.DOWNLOAD_LARGE)
@@ -311,8 +328,8 @@ def test_download_items_show_progress_then_offer_removal(service, monkeypatch):
     monkeypatch.setattr(
         optional, "MODELS", {model.item: optional.Model(**{**model.__dict__, "fetch": fetch})}
     )
-    service.on_menu_change = lambda: labels.append(service.model_item(model.item))
-    service.confirm = lambda title, text, yes: asked.append((title, yes)) or True
+    service.menu.refresh = lambda: labels.append(service.model_item(model.item))
+    service.menu.answer = lambda title, text, yes: asked.append((title, yes)) or True
     assert service.model_item(model.item) == ("Download translator (90 MB)…", True)
     service.open_file(model.item)
     assert service.model_item(model.item) == ("Downloading translator… 0%", False)
@@ -373,3 +390,33 @@ def test_a_broken_vocabulary_file_gives_plain_text(service, monkeypatch, tmp_pat
     monkeypatch.setattr(pipeline, "build", broken)
     plan = service.plan_for(Job())
     assert plan.steps.each_piece("hello") == "hello" and plan.steps.at_end is None
+
+
+@pytest.mark.parametrize(
+    "module, name",
+    [("menubar_macos", "MenuBar"), ("tray_linux", "Tray"), ("tray_windows", "Tray")],
+)
+def test_every_menu_has_what_the_service_asks_for(module, name):
+    """Read from the source, so all three are checked on any system."""
+    import ast
+    from pathlib import Path
+
+    from jargon import service
+
+    def methods(path, cls):
+        [found] = [
+            node
+            for node in ast.walk(ast.parse(Path(path).read_text()))
+            if isinstance(node, ast.ClassDef) and node.name == cls
+        ]
+        return {
+            node.name: [a.arg for a in node.args.args]
+            + ([f"*{node.args.vararg.arg}"] if node.args.vararg else [])
+            for node in found.body
+            if isinstance(node, ast.FunctionDef)
+        }
+
+    wanted = methods(service.__file__, "Menu")
+    menu = methods(Path(service.__file__).with_name(f"{module}.py"), name)
+    for method, parameters in wanted.items():
+        assert menu.get(method) == parameters, method

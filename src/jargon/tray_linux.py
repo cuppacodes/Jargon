@@ -92,9 +92,13 @@ class Tray:
         self._loop.call_soon_threadsafe(self._refresh_menu)
 
     def inform(self, title: str, text: str) -> None:
-        from jargon.notify_linux import inform
+        notify_linux.inform(title, text)
 
-        inform(title, text)
+    def confirm(self, title: str, text: str, yes: str) -> bool:
+        return notify_linux.confirm(title, text, yes)
+
+    def call_on_main(self, job: Callable[..., None], *args: object) -> None:
+        job(*args)
 
     def show_history(self, entries: list) -> None:
         """entries: (time, text) pairs, newest first."""

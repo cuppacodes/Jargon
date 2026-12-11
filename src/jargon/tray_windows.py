@@ -135,6 +135,9 @@ class Tray:
     def refresh(self) -> None:
         self._refresh()
 
+    def call_on_main(self, job: Callable[..., None], *args: object) -> None:
+        job(*args)
+
     def inform(self, title: str, text: str) -> None:
         with self._asking:
             _inform(title, text)
