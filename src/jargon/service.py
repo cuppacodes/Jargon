@@ -56,9 +56,11 @@ class NoMenu:
 
 
 class Service:
-    """The daemon, its localhost server and (on Windows/macOS) its hotkey listener."""
+    """The daemon, its localhost server, and the commands its hotkeys and `jargon` send."""
 
-    def __init__(self, config: cfg.Config) -> None:
+    def __init__(self, config: cfg.Config, app: bool = False) -> None:
+        """app: the packaged app (on Linux, it makes GNOME shortcuts for styles)."""
+        from jargon import commands
         from jargon.audio import Recorder
         from jargon.daemon import Daemon, Plan
         from jargon.feedback import Feedback
@@ -69,11 +71,12 @@ class Service:
 
         self.menu: Menu = NoMenu()  # the app sets its own, once, before it starts serving
         self._downloading: dict[str, int] = {}  # downloads.ALL key -> percent
-        self.port, self.style_hotkeys = config.port, {}
+        # hotkey -> style name, from styles.toml; None until it is read, which binds all hotkeys
+        self.style_hotkeys: dict[str, str] | None = None
         self._styles_seen: float | None = -1.0
-        self._stop_hotkey: Callable[[], None] = lambda: None
-        self.hotkey, self.history_hotkey = config.hotkey, config.history_hotkey
-        self.note_hotkey, self.notes_folder = config.note_hotkey, config.notes_folder
+        self.hotkeys = {c.name: getattr(config, c.setting) for c in commands.COMMANDS}
+        self._binder = commands.binder(self.run, config.port, app)
+        self.notes_folder = config.notes_folder
         self.history = History(config.history)
         idle = config.idle_unload_minutes * 60  # each model unloads this long after its last use
         self.rewriter = Rewriter(config.threads, idle)
@@ -116,7 +119,8 @@ class Service:
         self.daemon.toggle(Job(style=style))
 
     def check_styles(self, types: bool) -> None:
-        """Reload styles.toml if it changed: its hotkeys, or a message if it has a mistake."""
+        """Reload styles.toml if it changed: its hotkeys, or a message if it has a mistake. The
+        first time, this binds all the hotkeys."""
         from jargon import pipeline, styles
 
         path = pipeline.styles_file()
@@ -127,18 +131,13 @@ class Service:
         if seen == self._styles_seen:
             return
         self._styles_seen = seen
-        loaded = styles.load(path, (self.hotkey, self.history_hotkey, self.note_hotkey))
+        loaded = styles.load(path, tuple(self.hotkeys.values()))
         if loaded.problem:
             log.warning("%s", loaded.problem)
             self.menu.show_result(loaded.problem)
         if loaded.hotkeys() != self.style_hotkeys:
             self.style_hotkeys = loaded.hotkeys()
-            if cfg.IS_LINUX:
-                from jargon import autosetup
-
-                autosetup.set_style_shortcuts(self.port, self.style_hotkeys)
-            else:
-                self.menu.call_on_main(self.listen_for_hotkeys, types)
+            self.menu.call_on_main(self.bind_hotkeys, types)
 
     def watch_styles(self, types: Callable[[], bool], every: float = 2.0) -> None:
         """Check styles.toml for changes every few seconds, in the background."""
@@ -326,34 +325,35 @@ class Service:
 
         return deliver
 
-    def listen_for_hotkeys(self, types: bool) -> None:
-        if cfg.IS_LINUX:
-            return  # GNOME's own shortcuts run `jargon toggle` and `jargon again`
-        from jargon.hotkey import listen
+    def bind_hotkeys(self, types: bool) -> None:
+        """Make the hotkeys (the commands' and the styles') run their commands."""
+        from jargon import commands
 
-        hotkeys = {self.hotkey: self.daemon.toggle}
-        for hotkey, action in ((self.history_hotkey, self.again), (self.note_hotkey, self.note)):
-            hotkeys.setdefault(hotkey, action)  # the dictate hotkey wins a clash
-        for hotkey, style in self.style_hotkeys.items():
-            hotkeys.setdefault(hotkey, lambda style=style: self.dictate(style))
-        self._stop_hotkey()
-        self._stop_hotkey = listen(hotkeys, types)
-        log.info("Hotkeys active: %s", ", ".join(hotkeys))
+        keys: dict[str, str] = {}
+        for command in commands.COMMANDS:
+            keys.setdefault(self.hotkeys[command.name], command.name)
+        for hotkey, name in (self.style_hotkeys or {}).items():
+            keys.setdefault(hotkey, commands.style(name))
+        self._binder.bind(keys, types)
+
+    def run(self, command: str) -> bool:
+        """Run a command (commands.COMMANDS, or `style NAME`); False if there is no such one."""
+        from jargon import commands
+
+        if command.startswith(commands.STYLE):
+            self.dictate(command.removeprefix(commands.STYLE))
+            return True
+        action = {"toggle": self.daemon.toggle, "again": self.again, "note": self.note}.get(command)
+        if action:
+            action()
+        return action is not None
 
     def close(self) -> None:
-        self._stop_hotkey()
+        self._binder.stop()
         self.daemon.shutdown()
         self.server.server_close()
 
     def _handle(self, command: str) -> str:
-        if command == "toggle":
-            self.daemon.toggle()
-        elif command == "again":
-            self.again()
-        elif command == "note":
-            self.note()
-        elif command.startswith("style "):
-            self.dictate(command.removeprefix("style "))
-        elif command != "status":
+        if command != "status" and not self.run(command):
             return f"error: unknown command '{command}'"
         return self.daemon.state.value

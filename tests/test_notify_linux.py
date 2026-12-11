@@ -18,7 +18,7 @@ def test_announce(monkeypatch, already_running, title):
 
 
 def test_opening_the_app_twice_says_it_is_already_running(monkeypatch):
-    def port_in_use(config):
+    def port_in_use(config, app):
         raise SystemExit(0)
 
     shown = []

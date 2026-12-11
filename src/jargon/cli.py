@@ -6,14 +6,11 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from typing import TYPE_CHECKING
 
 from jargon import config as cfg
 from jargon import ipc
+from jargon.commands import COMMANDS, style
 from jargon.service import Service
-
-if TYPE_CHECKING:
-    pass
 
 log = logging.getLogger("jargon")
 
@@ -23,10 +20,9 @@ def main(argv: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("daemon", help="run the background dictation service")
     commands.add_parser("app", help="run as the packaged app (first-launch setup, menu bar)")
-    toggle_parser = commands.add_parser("toggle", help="start or stop dictation")
-    toggle_parser.add_argument("--style", help="a style from styles.toml (e.g. email)")
-    commands.add_parser("again", help="deliver the latest dictation again (needs history on)")
-    commands.add_parser("note", help="start or stop dictating to a new note")
+    for command in COMMANDS:  # sent to the running app
+        commands.add_parser(command.name, help=command.help)
+    commands.choices["toggle"].add_argument("--style", help="a style from styles.toml (e.g. email)")
     commands.add_parser("status", help="show whether the daemon is idle, recording or busy")
     transcribe = commands.add_parser("transcribe", help="transcribe a WAV file (to check a setup)")
     transcribe.add_argument("file", help="path to a .wav file")
@@ -47,9 +43,7 @@ def main(argv: list[str] | None = None) -> None:
     handlers = {
         "daemon": run_daemon,
         "app": run_app,
-        "toggle": toggle,
-        "again": again,
-        "note": note,
+        **{command.name: send for command in COMMANDS},
         "status": status,
         "download": fetch,
         "transcribe": transcribe_file,
@@ -61,9 +55,7 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
     """Background service for the command-line install."""
     _setup_logging()
     service = Service(config)
-    service.listen_for_hotkeys(config.types)
-    if not cfg.IS_LINUX:  # on Linux without the app, the user binds `jargon toggle --style`
-        service.check_styles(config.types)
+    service.check_styles(config.types)  # and binds the hotkeys
     try:
         if cfg.IS_MACOS:  # the hotkey needs the main thread's event loop
             import threading
@@ -95,7 +87,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     import threading
 
     try:
-        service = Service(config)
+        service = Service(config, app=True)
     except SystemExit:  # another copy is running
         if cfg.IS_LINUX:
             from jargon.hotkey import describe
@@ -108,11 +100,11 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     settings = Settings(config, service.apply, autosetup.set_start_at_login)
 
     def change_hotkey(hotkey: str) -> None:
-        service.hotkey = hotkey
-        service.listen_for_hotkeys(settings.config.types)
+        service.hotkeys["toggle"] = hotkey
+        service.bind_hotkeys(settings.config.types)
         cfg.save({"hotkey": hotkey})
 
-    hotkey, change = (lambda: service.hotkey), change_hotkey
+    hotkey, change = (lambda: service.hotkeys["toggle"]), change_hotkey
     if cfg.IS_MACOS:
         from jargon.menubar_macos import MenuBar as Screen
     elif cfg.IS_LINUX:  # the shortcut is GNOME's, and may be changed there
@@ -127,7 +119,6 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
 
         announce(menu.view().shortcut)
     service.menu = menu
-    service.listen_for_hotkeys(config.types)
     service.watch_styles(lambda: settings.config.types)
     threading.Thread(target=service.server.serve_forever, daemon=True).start()
     try:
@@ -137,21 +128,14 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
         service.close()
 
 
-def toggle(config: cfg.Config, args: argparse.Namespace) -> None:
+def send(config: cfg.Config, args: argparse.Namespace) -> None:
+    """One of COMMANDS, to the running app; `toggle --style NAME` starts that style."""
     from jargon.styles import NAME
 
-    style = getattr(args, "style", None)
-    if style and not NAME.fullmatch(style):
-        sys.exit(f"jargon: '{style}' is not a style name (a-z, 0-9, - and _, up to 20)")
-    _send(config, f"style {style}" if style else "toggle")
-
-
-def note(config: cfg.Config, _args: argparse.Namespace) -> None:
-    _send(config, "note")
-
-
-def again(config: cfg.Config, _args: argparse.Namespace) -> None:
-    _send(config, "again")
+    name = getattr(args, "style", None)
+    if name and not NAME.fullmatch(name):
+        sys.exit(f"jargon: '{name}' is not a style name (a-z, 0-9, - and _, up to 20)")
+    _send(config, style(name) if name else args.command)
 
 
 def status(config: cfg.Config, _args: argparse.Namespace) -> None:

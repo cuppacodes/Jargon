@@ -66,3 +66,26 @@ def test_style_shortcuts_are_added_and_removed(monkeypatch):
     assert ("set", email, "command", autosetup.toggle_command(47811, "style email")) in calls
     old = f"{autosetup.GNOME_SCHEMA}.custom-keybinding:{folder}jargon-style-old/"
     assert ("reset-recursively", old) in calls
+
+
+def test_gnome_gets_a_shortcut_for_each_command(monkeypatch):
+    settings = {}
+
+    def gsettings(action, schema, key=None, value=None):
+        if action == "set":
+            settings[(schema, key)] = value
+        return settings.get((schema, key), "@as []" if key == "custom-keybindings" else "")
+
+    monkeypatch.setattr(autosetup.shutil, "which", lambda name: "/usr/bin/gsettings")
+    monkeypatch.setattr(autosetup, "_gsettings", gsettings)
+    again = f"{autosetup.GNOME_SCHEMA}.custom-keybinding:{autosetup.GNOME_FOLDER}jargon-again/"
+    settings[(again, "binding")] = "<Super>a"  # changed by the user: kept
+    autosetup._setup_gnome_shortcut(5000)
+    bindings = {s.split(":")[1]: v for (s, k), v in settings.items() if k == "binding"}
+    commands = {s.split(":")[1]: v for (s, k), v in settings.items() if k == "command"}
+    assert bindings == {
+        f"{autosetup.GNOME_FOLDER}jargon/": "<Control><Alt>j",
+        f"{autosetup.GNOME_FOLDER}jargon-again/": "<Super>a",
+        f"{autosetup.GNOME_FOLDER}jargon-note/": "<Control><Alt>n",
+    }
+    assert all("/dev/tcp/127.0.0.1/5000" in c for c in commands.values()) and len(commands) == 3

@@ -293,6 +293,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | Module | Responsibility |
 |---|---|
 | `cli.py` | Commands; starts the daemon or the app |
+| `commands.py` | The commands (toggle, again, note, styles) and how hotkeys reach them |
 | `service.py` | The service behind the hotkeys, the menu and `jargon toggle`; what it asks of a menu |
 | `daemon.py` | State machine: idle → recording → transcribing |
 | `audio.py` | Microphone capture |

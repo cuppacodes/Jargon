@@ -137,15 +137,74 @@ def test_open_notes_folder_makes_it(service, monkeypatch, tmp_path):
     assert shown == [tmp_path / "notes"] and (tmp_path / "notes").is_dir()
 
 
-def test_hotkeys_include_history_and_notes(service, monkeypatch):
-    from jargon import hotkey
+def listen_here(service, monkeypatch):
+    """Hotkeys heard in Jargon itself, as on macOS and Windows; returns each set listened to."""
+    from jargon import commands, hotkey
 
     heard = []
-    monkeypatch.setattr(cli.cfg, "IS_LINUX", False)
     monkeypatch.setattr(hotkey, "listen", lambda keys, types: heard.append(keys) or (lambda: None))
-    service.listen_for_hotkeys(False)
+    service._binder = commands.Listener(service.run)
+    return heard
+
+
+def test_hotkeys_include_history_and_notes(service, monkeypatch):
+    heard, ran = listen_here(service, monkeypatch), []
+    monkeypatch.setattr(service, "note", lambda: ran.append("note"))
+    service.bind_hotkeys(False)
     assert list(heard[0]) == ["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+n"]
-    assert heard[0]["<ctrl>+<alt>+n"] == service.note
+    heard[0]["<ctrl>+<alt>+n"]()
+    assert ran == ["note"]
+
+
+def test_the_dictate_hotkey_wins_a_clash(service, monkeypatch):
+    heard = listen_here(service, monkeypatch)
+    service.hotkeys["note"] = service.hotkeys["toggle"]
+    service.bind_hotkeys(False)
+    assert list(heard[0]) == ["<ctrl>+<alt>+j", "<ctrl>+<alt>+h"]
+
+
+def test_every_command_runs(service, monkeypatch):
+    from jargon import commands
+
+    ran = []
+    monkeypatch.setattr(service.daemon, "toggle", lambda job=None: ran.append("toggle"))
+    monkeypatch.setattr(service, "again", lambda: ran.append("again"))
+    monkeypatch.setattr(service, "note", lambda: ran.append("note"))
+    for command in commands.COMMANDS:
+        assert service._handle(command.name) == "idle"
+    assert ran == [c.name for c in commands.COMMANDS]
+    assert service._handle("dance").startswith("error: unknown command")
+
+
+def test_gnome_gets_the_styles_shortcuts(monkeypatch):
+    from jargon import autosetup, commands
+
+    set_up = []
+    monkeypatch.setattr(autosetup, "set_style_shortcuts", lambda port, keys: set_up.append(keys))
+    commands.GnomeStyles(5000).bind(
+        {"<ctrl>+<alt>+j": "toggle", "<ctrl>+<alt>+e": "style email"}, False
+    )
+    assert set_up == [{"<ctrl>+<alt>+e": "email"}]
+
+
+def test_the_linux_daemon_leaves_hotkeys_to_the_desktop(monkeypatch):
+    from jargon import commands
+
+    monkeypatch.setattr(commands.cfg, "IS_LINUX", True)
+    assert isinstance(commands.binder(print, 5000, app=False), commands.Unbound)
+    assert isinstance(commands.binder(print, 5000, app=True), commands.GnomeStyles)
+    monkeypatch.setattr(commands.cfg, "IS_LINUX", False)
+    assert isinstance(commands.binder(print, 5000, app=True), commands.Listener)
+
+
+def test_cli_has_every_command(monkeypatch):
+    from jargon import commands
+
+    sent = []
+    monkeypatch.setattr(cli, "_send", lambda config, command: sent.append(command))
+    for command in commands.COMMANDS:
+        cli.main([command.name])
+    assert sent == [c.name for c in commands.COMMANDS]
 
 
 def test_style_command_starts_that_style(service, monkeypatch):
@@ -171,18 +230,17 @@ def test_styles_apply_to_the_recordings_text(monkeypatch, tmp_path):
 
 
 def test_style_hotkeys_follow_the_file(service, monkeypatch, tmp_path):
-    from jargon import hotkey, pipeline
+    from jargon import pipeline
     from jargon.daemon import Job
 
-    heard, jobs, shown = [], [], service.menu.results
+    heard, jobs, shown = listen_here(service, monkeypatch), [], service.menu.results
     path = tmp_path / "styles.toml"
     monkeypatch.setattr(pipeline, "styles_file", lambda: path)
-    monkeypatch.setattr(cli.cfg, "IS_LINUX", False)
-    monkeypatch.setattr(hotkey, "listen", lambda keys, types: heard.append(keys) or (lambda: None))
     monkeypatch.setattr(service.daemon, "toggle", jobs.append)
 
-    service.check_styles(False)  # no file: nothing to listen for again
-    assert heard == []
+    service.check_styles(False)  # the first look binds the hotkeys, even with no file
+    service.check_styles(False)  # still no file: nothing to bind again
+    assert len(heard) == 1 and list(heard[0]) == list(service.hotkeys.values())
     path.write_text("[email]\nhotkey = 'ctrl+alt+e'\n")
     service.check_styles(False)
     heard[-1]["<ctrl>+<alt>+e"]()
