@@ -18,11 +18,33 @@ from jargon.idle import Idle
 
 log = logging.getLogger(__name__)
 
+# Measured on both sizes with eight instructions (email, bullets, formal, casual, summary,
+# grammar only, tweet, question) on a short and a long dictation. An earlier prompt said "if the
+# instruction does not fit the text, return the text with its grammar fixed": the large one then
+# often just fixed the grammar (a short dictation was never made an email or a tweet).
 SYSTEM = (
-    "You rewrite text that the user dictated. Follow the user's instruction and reply with only "
-    "the rewritten text: no comments, no questions, no refusals, nothing invented. If the "
-    "instruction does not fit the text, return the text with its grammar fixed."
+    "You rewrite text that the user dictated. Always do what their instruction asks, even when "
+    "it changes the form: an email, a list, a tweet, a question, a summary. Keep the meaning and "
+    "the facts. Add only what that form needs, such as a greeting or sign-off, and never new "
+    "facts, names or placeholders in brackets. Reply with only the rewritten text: no comments, "
+    "no questions, no refusals."
 )
+# The large one follows worked examples best: with these it wrote every form asked for. The
+# small one did worse with them (no email, a wrong question), so it gets the rules alone.
+EXAMPLES = (
+    (
+        "Rewrite as a short email.",
+        "so the printer on the second floor is broken again can someone call the repair people",
+        "Hi all,\n\nThe printer on the second floor is broken again. Could someone call the "
+        "repair people?\n\nThanks",
+    ),
+    (
+        "Write it as a tweet.",
+        "um we just shipped the new search page and honestly it's way faster",
+        "We just shipped the new search page, and it's way faster! 🚀",
+    ),
+)
+PLACEHOLDER = re.compile(r" ?\[[^\[\]\n]{1,40}\]")  # "[Your Name]", which no one dictates
 # A reply that starts like this is the model declining, not a rewrite.
 REFUSAL = re.compile(
     r"(i cannot|i can't|i can not|i am unable to|i'm unable to|i won't|as an ai)\b"
@@ -39,6 +61,28 @@ def installed(faster: bool = False) -> Download | None:
     return next((size for size in order if size.installed()), None)
 
 
+def _turn(role: str, content: str) -> str:
+    return f"<|im_start|>{role}\n{content}<|im_end|>\n"
+
+
+def _ask(instruction: str, text: str) -> str:
+    return f"Instruction: {instruction}\n\nText:\n{text}"
+
+
+def opening(examples: bool) -> str:
+    """The start of every prompt, in Qwen's chat format: the rules, then EXAMPLES if wanted.
+    The same each time, so the model reads it once, when it loads."""
+    shown = EXAMPLES if examples else ()
+    return _turn("system", SYSTEM) + "".join(
+        _turn("user", _ask(i, t)) + _turn("assistant", a) for i, t, a in shown
+    )
+
+
+def request(instruction: str, text: str) -> str:
+    """The rest of the prompt: this dictation, then the reply's start with thinking off."""
+    return _turn("user", _ask(instruction, text)) + "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+
+
 def clean(text: str) -> str:
     """Drop a preamble the model sometimes adds ("Here is the rewritten text:") and quotes.
 
@@ -53,7 +97,8 @@ def clean(text: str) -> str:
         text = rest.strip()
     if len(text) > 1 and text[0] == text[-1] and text[0] in "\"'“”":
         text = text[1:-1].strip()
-    return text
+    text = PLACEHOLDER.sub("", text).replace(" ,", ",")  # "Hi [Name]," -> "Hi,"
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 class Rewriter:
@@ -103,6 +148,32 @@ class _Model:
             o.replace("present_", "past_").replace("present.", "past_key_values.")
             for o in self.outputs[1:]
         ]
+        # The model's state after reading the opening; each rewrite starts from it.
+        opened = self._encode(opening(examples=size.key == LARGE.key))
+        _, self.opened, self.opened_length = self._step(opened, self._empty_state(), 0)
+
+    def _encode(self, text: str) -> list[int]:
+        return self.tokenizer.encode(text, add_special_tokens=False).ids
+
+    def _step(
+        self, feed: list[int], state: dict[str, np.ndarray], seen: int
+    ) -> tuple[int, dict[str, np.ndarray], int]:
+        """Read `feed` after `seen` tokens: the most likely next token, the new state, and
+        how many tokens have now been read."""
+        seen += len(feed)
+        ids = np.array([feed], np.int64)
+        inputs = {"attention_mask": np.ones((1, seen), np.int64), **state}
+        if self.embed is not None:
+            inputs["inputs_embeds"] = self.embed.run(None, {"input_ids": ids})[0]
+            positions = np.arange(seen - len(feed), seen, dtype=np.int64)[None]
+            inputs["position_ids"] = np.stack([positions] * 3)
+        else:
+            inputs["input_ids"] = ids
+        if "num_logits_to_keep" in self.inputs:
+            inputs["num_logits_to_keep"] = np.array(1, np.int64)
+        results = self.session.run(None, inputs)
+        state = dict(zip(self.feeds_back, results[1:], strict=True))
+        return int(results[0][0, -1].argmax()), state, seen
 
     def _empty_state(self) -> dict[str, np.ndarray]:
         state = {}
@@ -116,31 +187,15 @@ class _Model:
 
     def generate(self, instruction: str, text: str, timeout: float) -> str:
         """Greedy decoding, thinking off, at most about twice the length of the text."""
-        prompt = (
-            f"<|im_start|>system\n{SYSTEM}<|im_end|>\n<|im_start|>user\n{instruction}\n\n{text}"
-            "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
-        )
-        feed = self.tokenizer.encode(prompt, add_special_tokens=False).ids
-        limit = 2 * len(self.tokenizer.encode(text, add_special_tokens=False).ids) + 20
+        feed = self._encode(request(instruction, text))
+        # Room for what a form adds, such as an email's greeting and sign-off.
+        limit = 2 * len(self._encode(text)) + 60
         deadline = time.monotonic() + timeout
-        state, seen, out = self._empty_state(), 0, []
+        state, seen, out = self.opened, self.opened_length, []
         for _ in range(limit):
             if time.monotonic() > deadline:
                 raise TimeoutError(f"The rewriter took more than {timeout:.0f} s")
-            seen += len(feed)
-            ids = np.array([feed], np.int64)
-            inputs = {"attention_mask": np.ones((1, seen), np.int64), **state}
-            if self.embed is not None:
-                inputs["inputs_embeds"] = self.embed.run(None, {"input_ids": ids})[0]
-                positions = np.arange(seen - len(feed), seen, dtype=np.int64)[None]
-                inputs["position_ids"] = np.stack([positions] * 3)
-            else:
-                inputs["input_ids"] = ids
-            if "num_logits_to_keep" in self.inputs:
-                inputs["num_logits_to_keep"] = np.array(1, np.int64)
-            results = self.session.run(None, inputs)
-            state = dict(zip(self.feeds_back, results[1:], strict=True))
-            token = int(results[0][0, -1].argmax())
+            token, state, seen = self._step(feed, state, seen)
             if token in self.stop:
                 break
             out.append(token)

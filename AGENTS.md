@@ -56,6 +56,13 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   downloading and the README credits Software Mansion. Ruled out: Gemma 3 (Google's own
   terms), Gemma 4 E2B (2.3–3.6 GB), Liquid AI's LFM (revenue licence), llama-cpp-python (no
   wheels). The runtime is still offline; only the download items and `jargon download` fetch.
+- **Each rewriter size has its own prompt.** Measured with eight instructions on a short and
+  a long dictation: the 2B follows two worked examples (`rewriter.EXAMPLES`) best and then
+  wrote every form asked for; told "if the instruction does not fit, fix the grammar" it
+  often did only that (no email). The 0.8B did worse with the examples, so it gets the rules
+  alone; it still sometimes adds small things ("grab a coffee"). The fixed opening (rules and
+  examples) is read once when the model loads and each rewrite starts from that state: same
+  words, about half the time. "[Your Name]"-style placeholders are removed in `clean`.
 - **The small rewriter sometimes refuses** ("I cannot fulfill this request") when the text
   doesn't suit the instruction. The system prompt forbids it, and `rewriter.clean` treats a
   reply that still starts like that as a failure, so the text arrives as the rules left it,

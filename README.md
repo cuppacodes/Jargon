@@ -111,8 +111,8 @@ takes over 30 seconds you get the text as the style's rules left it.
 
 | Menu item | Model | Download | Speed (Apple M-series) |
 |---|---|---|---|
-| Download rewriter: faster | Qwen3.5 0.8B, 4-bit | 0.55 GB | 2–5 s a dictation |
-| Download rewriter: better | Qwen3.5 2B, 4-bit | 1.5 GB | 5–13 s, fewer mistakes |
+| Download rewriter: faster | Qwen3.5 0.8B, 4-bit | 0.55 GB | about 3 s a dictation |
+| Download rewriter: better | Qwen3.5 2B, 4-bit | 1.5 GB | about 7 s; follows instructions more closely |
 | Download translator | versorMT-EU10 | 90 MB | under 1 s |
 
 While a model downloads, its menu item shows the progress, and a box says when it's done.
