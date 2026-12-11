@@ -18,7 +18,7 @@ Writes:
 
 Both models carry their memory as inputs and outputs (the original keeps it in PyTorch
 objects); everything else is Kyutai's code. It then checks the export against Kyutai's own
-generation, with the same random numbers, and quantises the matrices to int8.
+generation, with the same random numbers, and quantises the language model to int8.
 """
 
 import json
@@ -270,7 +270,7 @@ def generate(model: TTSModel, out: Path, suffix: str, prompt: np.ndarray, noise:
             break
         frames.append(frame)
         latent = frame
-    decoder = ort.InferenceSession(str(out / f"decoder{suffix}.onnx"))
+    decoder = ort.InferenceSession(str(out / "decoder.onnx"))
     names = [i.name for i in decoder.get_inputs()]
     audio = decoder.run(
         None, dict(zip(names, [np.concatenate(frames, 1), *empty("decoder")], strict=True))
@@ -328,16 +328,17 @@ def main() -> None:
     (out / "state.json").write_text(
         json.dumps({"step": step.memory.manifest(), "decoder": decoder.memory.manifest()})
     )
-    for name in ("step", "decoder"):
-        quantize_dynamic(
-            out / f"{name}.onnx", out / f"{name}-int8.onnx", weight_type=QuantType.QInt8
-        )
+    # Only the language model: in 8 bits the decoder hisses while it speaks (its error is
+    # 17 dB below the speech), and full precision costs only 25 MB more.
+    quantize_dynamic(out / "step.onnx", out / "step-int8.onnx", weight_type=QuantType.QInt8)
     if theirs is None:
         print("No access to kyutai/pocket-tts: no voices made and nothing checked.")
         return
     prompt = np.load(out / "voices" / f"{next(iter(VOICES))}.npy")
     for suffix in ("", "-int8"):
         compare(f"step{suffix}", generate(model, out, suffix, prompt, noise), theirs)
+    for name in ("step.onnx", "decoder-int8.onnx"):  # not shipped
+        (out / name).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

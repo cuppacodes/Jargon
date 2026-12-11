@@ -67,7 +67,7 @@ VOICE_TEXT = (
 )
 READER_TEXT = (
     "Jargon can read the selected text aloud, or the clipboard if nothing is selected. It speaks "
-    "on this computer with Pocket TTS by Kyutai (CC BY 4.0), a 120 MB download. Nothing is sent "
+    "on this computer with Pocket TTS by Kyutai (CC BY 4.0), a 145 MB download. Nothing is sent "
     "anywhere.\n\nIts two voices are copied from speakers in the VCTK recordings (CC BY 4.0)."
     + (
         " Reading the selection needs the typing permission; without it, copy first."

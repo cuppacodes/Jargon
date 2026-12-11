@@ -279,7 +279,7 @@ def test_read_aloud_waits_for_its_download():
     assert read.label == f"Read selection ({describe('<ctrl>+<alt>+r')})" and not read.enabled
     assert [man.label, woman.label] == ["Newcastle man", "Newcastle woman"]
     assert not man.enabled and man.checked and not woman.checked
-    assert download.label == "Download read-aloud model (120 MB)…"
+    assert download.label == "Download read-aloud model (145 MB)…"
     download.run()
     assert menu.service.calls == [("download", "reader")]
 

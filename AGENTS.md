@@ -80,8 +80,10 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **Read aloud is optional, with two voices.** Kyutai's Pocket TTS (CC BY 4.0, English,
   October 2026), chosen by ear over Kokoro (its espeak accents weren't heard as accents) and
   Piper. Exported by `packaging/export-speaker.py` (the export matches Kyutai's own generation
-  to 0.0003 with the same noise); the int8 files are in the GitHub release
-  `read-aloud-2026-10`, pinned by SHA-256 in `downloads.READER`. The export of the April model
+  to 0.0003 with the same noise); the files are in the GitHub release
+  `read-aloud-2026-10-r2`, pinned by SHA-256 in `downloads.READER`. The step model is int8;
+  the decoder is full precision (+25 MB), because the int8 one hissed while speaking (its error
+  was 17 dB below the speech, chosen by ear); r1 had the int8 decoder. The export of the April model
   sounded worse. Voices: VCTK p286 and p269 (Newcastle), only those for now; each is the
   model's input for its recording (`src/jargon/voices/*.npy`), made with Kyutai's voice copying,
   which is gated behind their terms, so Jargon ships no voice copying. A new model version means
@@ -95,8 +97,8 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **No CI.** No GitHub Actions; everything runs locally.
 - **GitHub releases.** Files too big for the repo go in releases on cuppacodes/Jargon, pinned
   by SHA-256 in `downloads.py`, never changed once published (a new model gets a new tag).
-  Published: `read-aloud-2026-10` (the read-aloud model; its tag points at the commit before
-  the export script). The apps are released as `v0.1.0` (`Jargon.dmg`,
+  Published: `read-aloud-2026-10` (first read-aloud model, int8 decoder; its tag points at the
+  commit before the export script) and `read-aloud-2026-10-r2` (the one Jargon uses). The apps are released as `v0.1.0` (`Jargon.dmg`,
   `Jargon-aarch64.AppImage`) only after they have been tested by hand; that release is not
   out yet. The release needs no Windows or x86_64 Linux file until those can be built.
 - **Keep code simple and clean.**

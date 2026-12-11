@@ -43,7 +43,7 @@ class Speaker:
             )
 
         self._step = session("step-int8.onnx")
-        self._decoder = session("decoder-int8.onnx")
+        self._decoder = session("decoder.onnx")  # in 8 bits it hisses while speaking
         self._tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
         self._text = np.load(folder / "text.npy")
         self._memory = json.loads((folder / "state.json").read_text())

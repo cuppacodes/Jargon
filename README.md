@@ -150,9 +150,9 @@ phone-quality headset, can make it cut more of you (15% in a simulation); if tha
 (**Ctrl+Option+R** on macOS); press it again to stop. Jargon reads it in a Newcastle voice,
 sentence by sentence, starting within a fraction of a second. If nothing is selected it reads
 the clipboard. Start dictating while it reads and it pauses, then carries on after. In the
-menu's **Read aloud**, choose **Download read-aloud model** (120 MB) first, and pick the voice:
-**Newcastle man** or **Newcastle woman**. It runs on your computer, about 13 times faster than
-real time on an Apple M-series Mac, with 350 MB of memory, which it frees after 10 idle minutes.
+menu's **Read aloud**, choose **Download read-aloud model** (145 MB) first, and pick the voice:
+**Newcastle man** or **Newcastle woman**. It runs on your computer, about 6 times faster than
+real time on an Apple M-series Mac, with 340 MB of memory, which it frees after 10 idle minutes.
 
 How it gets the selection: Linux reads GNOME's selection directly. macOS and Windows press
 copy for you and then put your clipboard back; on macOS that needs the typing permission (as
@@ -162,7 +162,8 @@ line: `jargon download --reader`, and `jargon read` to read or stop.
 The model is Kyutai's [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) (October 2026,
 English), exported to ONNX for Jargon by `packaging/export-speaker.py`, which checks the
 export against Kyutai's own code; it is downloaded from Jargon's GitHub release
-`read-aloud-2026-10`, and each file's checksum is checked. The two voices (in
+`read-aloud-2026-10-r2`, and each file's checksum is checked. The language model is in 8 bits;
+the audio decoder stays in full precision, as in 8 bits it hissed while speaking. The two voices (in
 `src/jargon/voices`, 0.6 MB each) are what the model hears of two speakers from the
 [VCTK](https://datashare.ed.ac.uk/handle/10283/3443) recordings, p286 and p269, made once with
 Kyutai's voice copying. Jargon itself can't copy voices.

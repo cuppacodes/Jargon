@@ -149,18 +149,18 @@ READER = Download(  # Kyutai's Pocket TTS, exported by packaging/export-speaker.
     "reader",
     "read-aloud model",
     "cuppacodes/Jargon",
-    "read-aloud-2026-10",
-    ("tokenizer.json", "text.npy", "state.json", "step-int8.onnx", "decoder-int8.onnx"),
-    "read-aloud-2026-10",
-    "120 MB",
-    119_086_126,
+    "read-aloud-2026-10-r2",  # r1 had an 8-bit decoder, which hissed
+    ("tokenizer.json", "text.npy", "state.json", "step-int8.onnx", "decoder.onnx"),
+    "read-aloud-2026-10-r2",
+    "145 MB",
+    143_943_062,
     "reader",
     (
         "c458d19406399648ac02229c158a32e9e85015da0141993940c8cc41e70233dc",
         "7e65dbe412e8a1687f01a5a022e8f4ef269be561f5350ae45613b94d5ad50396",
         "dff9459c7418b5ef87d7163d8f0fc719ef689b7fbaf694a079dfd17e0996ccab",
         "67c9230fa0912e8bc998aacd359d7e0d40086ac19f5506ec045fd2fdbf10131d",
-        "6ce0f0cb60c8a070a345a3f8d5f905156fba8262fa761ded511855afd7b12cd5",
+        "b40b9b20ab8bd2c00d25cf7539308c63553a1e28387415462a82e0596fd1203a",
     ),
 )
 ALL = {d.key: d for d in (SPEECH, SMALL, LARGE, TRANSLATOR, VOICE, READER)}
