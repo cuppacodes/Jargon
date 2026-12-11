@@ -95,6 +95,11 @@ class Voiceprint:
         weight = self.count / (self.count + LEARNED_WEIGHT)
         return _unit(self.read + weight * self.learned)
 
+    def learned_seconds(self) -> float:
+        """About how much of your speech it has learned from: windows overlap, so each adds
+        about one STEP."""
+        return self.count * STEP / SAMPLE_RATE
+
     def learn(self, embeddings: np.ndarray) -> None:
         for embedding in embeddings:
             self.count += 1

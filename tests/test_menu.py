@@ -209,8 +209,9 @@ def test_learning_the_voice_turns_the_filter_on(monkeypatch):
     )
     voice_filter(menu)[1].run()
     assert learned == ["the passage"] and menu.saved == {"only_my_voice": True}
-    hear, learn_again, forget, _ = voice_filter(menu)
+    hear, learned, learn_again, forget, _ = voice_filter(menu)
     assert hear.checked and hear.enabled and forget.enabled
+    assert learned.label == "Learns from your dictations" and not learned.enabled
     assert learn_again.label == "Learn my voice again…"
     assert menu.screen.informed == [ui.LEARNED[0]]
 
@@ -254,3 +255,8 @@ def _print():
     from jargon.voice import Voiceprint
 
     return Voiceprint(np.ones(512) / np.sqrt(512), np.zeros(512))
+
+
+def test_the_menu_says_how_much_it_has_learned():
+    assert ui.learned(30) == "Learned from under a minute of dictation"
+    assert ui.learned(150) == "Learned from 2 min of dictation"

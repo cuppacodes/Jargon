@@ -62,7 +62,10 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   Jargon); learns only from windows at 0.6 or above, and the reading always weighs at least
   half. Measured on LibriSpeech test-clean (cut-off, margins and learning): see the README. A
   margin around kept speech made it worse. Its Kaldi filterbank is NumPy, checked against
-  kaldi-native-fbank. Two voices at once can't be separated.
+  kaldi-native-fbank. Two voices at once can't be separated. Separate voiceprints were tried
+  and dropped: learned automatically, they let in 4–14% of others' windows (one blend: 2–3%);
+  a second reading on a phone-quality headset kept far more of you but let in 13% of others,
+  as such audio makes voices alike to the model. On that headset one print cuts 15% of you.
 - **Unsigned builds, no paid developer accounts.** Each app is built on its own OS.
 - **No CI.** No GitHub Actions; everything runs locally.
 - **Keep code simple and clean.**

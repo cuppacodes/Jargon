@@ -111,6 +111,17 @@ TOO_LITTLE = (
     "Jargon didn't hear enough",
     "Read the whole passage aloud, close to the microphone, then click Done. Nothing was changed.",
 )
+
+
+def learned(seconds: float) -> str:
+    """The Voice filter submenu's line on what it has learned since the reading."""
+    if seconds == 0:
+        return "Learns from your dictations"
+    if seconds < 60:
+        return "Learned from under a minute of dictation"
+    return f"Learned from {seconds // 60:.0f} min of dictation"
+
+
 FORGET_TITLE = "Forget your voice?"
 FORGET_TEXT = "Jargon deletes your voiceprint and hears every voice again."
 

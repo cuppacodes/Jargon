@@ -137,6 +137,11 @@ your words wrong from 57% to 3.8%. Speaking alone, 2.2% with or without the filt
 separate two people talking at once, a word right where the other voice starts or stops may be
 lost, and a short reply from someone else (under a second) gets through.
 
+The Voice filter menu shows how much of your dictation it has learned from. Learning helps most
+in a new room or with background noise. A very different microphone, such as an old
+phone-quality headset, can make it cut more of you (15% in a simulation); if that happens, use
+**Learn my voice again…** with that microphone.
+
 **Your own words:** choose **Edit vocabulary…** in the menu. It opens `vocabulary.txt` (in
 the same folder as the config file) with examples. Put one word or name per line, and Jargon
 fixes near misses after transcribing (`Kubernetis` → `Kubernetes`); or write exactly what it

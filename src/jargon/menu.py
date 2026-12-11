@@ -170,7 +170,8 @@ class Menu:
         return View(self._state, status, shortcut, settings.config.types, items)
 
     def _voice_filter(self) -> tuple[Item, ...]:
-        installed, known = downloads.VOICE.installed(), voice.load() is not None
+        installed, voiceprint = downloads.VOICE.installed(), voice.load()
+        known = voiceprint is not None
         return (
             Item(
                 LABELS[ONLY_MY_VOICE],
@@ -178,6 +179,7 @@ class Menu:
                 enabled=installed and known,
                 checked=self._settings.is_on(ONLY_MY_VOICE),
             ),
+            *([Item(ui.learned(voiceprint.learned_seconds()), enabled=False)] if known else []),
             Item(ui.LEARN_AGAIN if known else ui.LEARN_VOICE, self.learn_voice, enabled=installed),
             Item(ui.FORGET_VOICE, self.forget_voice, enabled=known),
             self._download(downloads.VOICE.key),
