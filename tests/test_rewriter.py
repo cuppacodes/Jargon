@@ -25,8 +25,7 @@ def test_clean(said, text):
     assert clean(said) == text
 
 
-def test_the_large_size_is_preferred(monkeypatch, tmp_path):
-    monkeypatch.setattr(rewriter.cfg, "models_dir", lambda: tmp_path)
+def test_the_large_size_is_preferred():
     assert rewriter.installed() is None
     for size in (rewriter.SMALL, rewriter.LARGE):
         for name in size.files:
@@ -35,8 +34,7 @@ def test_the_large_size_is_preferred(monkeypatch, tmp_path):
         assert rewriter.installed() is size
 
 
-def test_rewriting_without_a_download_fails(monkeypatch, tmp_path):
-    monkeypatch.setattr(rewriter.cfg, "models_dir", lambda: tmp_path)
+def test_rewriting_without_a_download_fails():
     with pytest.raises(FileNotFoundError):
         rewriter.Rewriter().rewrite("Be formal.", "hi")
 

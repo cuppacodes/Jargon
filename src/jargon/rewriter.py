@@ -9,14 +9,12 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
 import time
-from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
-from jargon import config as cfg
+from jargon.downloads import LARGE, SMALL, Download
+from jargon.idle import Idle
 
 log = logging.getLogger(__name__)
 
@@ -34,58 +32,9 @@ REFUSAL = re.compile(
 TIMEOUT_SECONDS = 30.0  # then the text is delivered as the rules left it
 
 
-@dataclass(frozen=True)
-class Size:
-    name: str
-    repo: str
-    revision: str
-    files: tuple[str, ...]
-    size: str
-
-    def folder(self) -> Path:
-        return cfg.models_dir() / f"rewriter-{self.name}"
-
-    def installed(self) -> bool:
-        return all((self.folder() / f).exists() for f in self.files)
-
-
-SMALL = Size(
-    "small",
-    "onnx-community/Qwen3.5-0.8B-Text-ONNX",
-    "25cdf33f386b487a25f3d743e86442517bdb77ff",
-    ("tokenizer.json", "onnx/model_q4.onnx", "onnx/model_q4.onnx_data"),
-    "0.55 GB",
-)
-LARGE = Size(
-    "large",
-    "onnx-community/Qwen3.5-2B-ONNX",
-    "315216e893038beefcc6eba41ac168913dd0d879",
-    (
-        "tokenizer.json",
-        "onnx/decoder_model_merged_q4.onnx",
-        "onnx/decoder_model_merged_q4.onnx_data",
-        "onnx/embed_tokens_q4.onnx",
-        "onnx/embed_tokens_q4.onnx_data",
-    ),
-    "1.5 GB",
-)
-SIZES = {s.name: s for s in (SMALL, LARGE)}
-
-
-def installed() -> Size | None:
+def installed() -> Download | None:
     """The size to use: the large one if it is there."""
-    return next((s for s in (LARGE, SMALL) if s.installed()), None)
-
-
-def download(size: Size) -> None:
-    from huggingface_hub import snapshot_download
-
-    snapshot_download(
-        size.repo,
-        revision=size.revision,
-        allow_patterns=list(size.files),
-        local_dir=str(size.folder()),
-    )
+    return next((size for size in (LARGE, SMALL) if size.installed()), None)
 
 
 def clean(text: str) -> str:
@@ -109,46 +58,34 @@ class Rewriter:
     """Loads on first use and unloads after `idle_seconds` without a rewrite."""
 
     def __init__(self, threads: int = 4, idle_seconds: float = 600) -> None:
-        self._threads, self._idle_seconds = threads, idle_seconds
-        self._model: _Model | None = None
-        self._lock = threading.Lock()
-        self._timer: threading.Timer | None = None
+        self._model: Idle[Download, _Model] = Idle(
+            "rewriter", lambda size: _Model(size, threads), idle_seconds
+        )
 
     def rewrite(self, instruction: str, text: str) -> str:
         size = installed()
         if size is None:
             raise FileNotFoundError("The rewriter is not downloaded")
-        with self._lock:
-            if self._timer:
-                self._timer.cancel()
-            if self._model is None or self._model.size != size:
-                log.info("Loading the %s rewriter", size.name)
-                self._model = _Model(size, self._threads)
-            try:
-                return clean(self._model.generate(instruction, text, TIMEOUT_SECONDS))
-            finally:
-                self._timer = threading.Timer(self._idle_seconds, self.unload)
-                self._timer.daemon = True
-                self._timer.start()
+        return self._model.use(
+            size, lambda model: clean(model.generate(instruction, text, TIMEOUT_SECONDS))
+        )
 
     def unload(self) -> None:
-        with self._lock:
-            self._model = None
+        self._model.unload()
 
 
 class _Model:
-    def __init__(self, size: Size, threads: int) -> None:
+    def __init__(self, size: Download, threads: int) -> None:
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
-        self.size = size
         where = size.folder()
         self.tokenizer = Tokenizer.from_file(str(where / "tokenizer.json"))
         self.stop = {self.tokenizer.token_to_id(t) for t in ("<|im_end|>", "<|endoftext|>")}
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         cpu = ["CPUExecutionProvider"]  # as in transcriber.py: never OpenVINO or others
-        split = size is LARGE
+        split = (where / "onnx/embed_tokens_q4.onnx").exists()  # the large one, in two parts
         decoder = "onnx/decoder_model_merged_q4.onnx" if split else "onnx/model_q4.onnx"
         self.session = ort.InferenceSession(str(where / decoder), options, providers=cpu)
         self.embed = (

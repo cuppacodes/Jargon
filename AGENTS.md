@@ -94,7 +94,11 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   has "Permissions…" (`asks_permission`). A test reads all three screens' source to check they
   have every method a `Screen` needs, so Windows is checked too.
 - **Tests never download.** `tests/conftest.py` makes `snapshot_download` fail. A test once
-  fetched the real translator because `optional.MODELS` held the function it had replaced.
+  fetched the real translator because the menu's list of models held the function the test
+  had replaced. Tests that download replace `snapshot_download` itself (see `fake_hub`).
+- **One description per model.** `downloads.py` lists every model (speech, both rewriters,
+  translator) with its repo, revision and files; `jargon download`, the menu and "installed?"
+  all read it. `nix/models.nix` pins the speech model separately: keep the revisions the same.
 - **macOS keyboard layout.** Reading it off the main thread crashes the app now and then
   (`dispatch_assert_queue_fail`). pynput's `Controller()` reads it, so `make_output` creates it
   early, on the main thread.

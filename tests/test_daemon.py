@@ -92,7 +92,6 @@ class Harness:
             self.feedback,
             options.pop("plan_for", plan_for),
             max_record_seconds=3600,
-            idle_unload_seconds=0,
             run_in_background=self.pending.append,
             **options,
         )

@@ -34,19 +34,16 @@ class Echo:
 
 
 def test_lines_and_bullets_are_kept(monkeypatch):
-    t = translator.Translator()
-    t._network, t._tokenizer = Echo(), Words()
-    monkeypatch.setattr(translator, "folder", lambda: None)
-    assert t._line("- buy milk.", "fr") == "- BUY MILK."
-    assert t._line("", "fr") == ""
-    assert "\n".join(t._line(line, "fr") for line in ["a b", "", "c"]) == "A B\n\nC"
+    monkeypatch.setattr(translator._Model, "load", lambda: translator._Model(Echo(), Words()))
+    t = translator.Translator(idle_seconds=0)
+    assert t.translate("- buy milk.", "fr") == "- BUY MILK."
+    assert t.translate("a b\n\nc", "fr") == "A B\n\nC"
 
 
 def test_long_lines_are_read_in_pieces_of_whole_sentences(monkeypatch):
-    t = translator.Translator()
-    t._tokenizer = Words()
+    model = translator._Model(Echo(), Words())
     monkeypatch.setattr(translator, "CHUNK_TOKENS", 5)
-    pieces = t._pieces("one two three. four five six. seven.")
+    pieces = model.pieces("one two three. four five six. seven.")
     assert [len(p) for p in pieces] == [3, 4]
 
 
@@ -57,3 +54,9 @@ def test_safetensors_are_read_as_float32(tmp_path):
     path.write_bytes(struct.pack("<Q", len(header)) + header.encode() + data)
     x = translator._read_safetensors(path)["x"]
     assert x.dtype == np.float32 and x.tolist() == [[0, 1, 2], [3, 4, 5]]
+
+
+def test_the_weights_are_downloaded():
+    from jargon import downloads
+
+    assert translator.WEIGHTS in downloads.TRANSLATOR.files

@@ -50,6 +50,11 @@ TRANSLATOR_TEXT = (
     "Its licence is free for people and organisations with under US$1M yearly revenue. Larger "
     "companies need Software Mansion's own licence to use it for work."
 )
+ABOUT = {  # said before downloading each optional model (downloads.OPTIONAL)
+    "small": REWRITER_TEXT.format(size="0.8B", download="0.55 GB"),
+    "large": REWRITER_TEXT.format(size="2B", download="1.5 GB"),
+    "translator": TRANSLATOR_TEXT,
+}
 REMOVE_TEXT = (
     "This frees {size}. You can download it again from this menu. If both rewriters are "
     "downloaded, styles use the better one."

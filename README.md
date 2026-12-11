@@ -297,7 +297,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `daemon.py` | State machine: idle → recording → transcribing |
 | `audio.py` | Microphone capture |
 | `trim.py` | Finds speech, lifts quiet stretches, finds pauses for phrase mode |
-| `transcriber.py` | Model loading, unloading, transcription, download |
+| `transcriber.py` | Loading the speech model and transcribing |
 | `output.py` | Clipboard and typing |
 | `feedback.py` | Beeps |
 | `ipc.py` | Localhost protocol between `toggle` and the daemon |
@@ -313,7 +313,8 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `styles.py` | Styles: rules for the text, each with its own hotkey |
 | `rewriter.py` | The optional rewriter (Qwen3.5 on onnxruntime) |
 | `translator.py` | The optional translator (versorMT-EU10 in NumPy) |
-| `optional.py` | Downloading and removing the optional models |
+| `downloads.py` | Every model Jargon can download: where from, which files, where to |
+| `idle.py` | Loading a model on first use and unloading it when idle |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcut) |
 | `menu.py` | The menu, described once: its items and what they do |
 | `menubar_macos.py` | Draws it in the macOS menu bar (AppKit) |

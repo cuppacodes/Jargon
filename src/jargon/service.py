@@ -68,15 +68,16 @@ class Service:
         from jargon.translator import Translator
 
         self.menu: Menu = NoMenu()  # the app sets its own, once, before it starts serving
-        self._downloading: dict[str, int] = {}  # menu item -> percent
+        self._downloading: dict[str, int] = {}  # downloads.ALL key -> percent
         self.port, self.style_hotkeys = config.port, {}
         self._styles_seen: float | None = -1.0
         self._stop_hotkey: Callable[[], None] = lambda: None
         self.hotkey, self.history_hotkey = config.hotkey, config.history_hotkey
         self.note_hotkey, self.notes_folder = config.note_hotkey, config.notes_folder
         self.history = History(config.history)
-        self.rewriter = Rewriter(config.threads, config.idle_unload_minutes * 60)
-        self.translator = Translator(config.idle_unload_minutes * 60)
+        idle = config.idle_unload_minutes * 60  # each model unloads this long after its last use
+        self.rewriter = Rewriter(config.threads, idle)
+        self.translator = Translator(idle)
         self._told: set[str] = set()  # what is missing, already said once
         self._notice = ""  # shown in place of the next result
         self.feedback = Feedback(config.sounds)
@@ -85,11 +86,10 @@ class Service:
         self.normal = Plan(self._output(config), by_phrase=config.types_phrases)
         self.daemon = Daemon(
             recorder=Recorder(config.input_device),
-            transcriber=Transcriber(config.model_path, config.threads),
+            transcriber=Transcriber(config.model_path, config.threads, idle),
             feedback=self.feedback,
             plan_for=self.plan_for,
             max_record_seconds=config.max_record_seconds,
-            idle_unload_seconds=config.idle_unload_minutes * 60,
             on_state_change=lambda state, job: self.menu.show(state, job.style),
             on_dictation=self._remember,
         )
@@ -174,14 +174,14 @@ class Service:
         the rewriter or translator works on, as they need all of it."""
         from dataclasses import replace
 
-        from jargon import pipeline, rewriter, translator
+        from jargon import downloads, pipeline, rewriter
         from jargon.daemon import Plan
 
         try:
             steps = pipeline.build(
                 job,
                 self.rewriter.rewrite if rewriter.installed() else None,
-                self.translator.translate if translator.installed() else None,
+                self.translator.translate if downloads.TRANSLATOR.installed() else None,
                 self._missing,
             )
         except Exception:
@@ -207,9 +207,9 @@ class Service:
     def model_item(self, key: str) -> tuple[str, bool]:
         """The label of the menu's item for an optional model ("small", "large" or
         "translator"), and whether it can be chosen."""
-        from jargon import optional, ui
+        from jargon import downloads, ui
 
-        model = optional.MODELS[key]
+        model = downloads.ALL[key]
         status = self._downloading.get(key)
         if status is None:
             status = "installed" if model.installed() else "absent"
@@ -220,21 +220,20 @@ class Service:
         progress in the item; or, once it is there, ask and remove it."""
         import threading
 
-        from jargon import optional, ui
+        from jargon import downloads, ui
 
-        model = optional.MODELS[key]
+        model = downloads.ALL[key]
         if key in self._downloading:
             return
         if model.installed():
             if self.menu.confirm(
                 f"Remove the {model.name}?", ui.REMOVE_TEXT.format(size=model.size), ui.REMOVE
             ):
-                self.rewriter.unload()
-                self.translator.unload()
-                optional.remove(model)
+                {"rewriter": self.rewriter, "translator": self.translator}[model.needed_by].unload()
+                model.remove()
                 self.menu.refresh()
             return
-        if not self.menu.confirm(f"Download the {model.name}?", model.text, ui.DOWNLOAD):
+        if not self.menu.confirm(f"Download the {model.name}?", ui.ABOUT[key], ui.DOWNLOAD):
             return
         self._downloading[key] = 0
         self.menu.refresh()
@@ -242,7 +241,7 @@ class Service:
 
         def watch() -> None:
             while not finished.wait(1):
-                self._downloading[key] = optional.progress(model)
+                self._downloading[key] = model.progress()
                 self.menu.refresh()
 
         def run() -> None:
@@ -259,7 +258,7 @@ class Service:
             del self._downloading[key]
             self.menu.refresh()
             if ok:
-                self._told.discard(model.what)
+                self._told.discard(model.needed_by)
                 self.menu.inform(f"The {model.name} is downloaded", ui.DOWNLOADED_TEXT)
             else:
                 self.menu.inform(

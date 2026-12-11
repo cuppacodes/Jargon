@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from jargon import optional, ui
+from jargon import downloads, ui
 from jargon.config import Config
 from jargon.menu import Menu
 from jargon.settings import Settings
@@ -13,7 +13,7 @@ class FakeService:
 
     def __init__(self):
         self.calls = []
-        self.status = {key: "absent" for key in optional.MODELS}
+        self.status = {model.key: "absent" for model in downloads.OPTIONAL}
         self.daemon = SimpleNamespace(toggle=lambda: self.calls.append("toggle"))
 
     def copy(self, text):
@@ -29,7 +29,7 @@ class FakeService:
         self.calls.append("notes")
 
     def model_item(self, key):
-        model = optional.MODELS[key]
+        model = downloads.ALL[key]
         return ui.model_item(model.name, model.size, self.status[key])
 
     def download(self, key):

@@ -42,7 +42,7 @@ class Menu(NoMenu):
 def service(monkeypatch):
     delivered, copied = [], []
     monkeypatch.setattr(audio, "Recorder", lambda device: None)
-    monkeypatch.setattr(transcriber, "Transcriber", lambda path, threads: None)
+    monkeypatch.setattr(transcriber, "Transcriber", lambda path, threads, idle: None)
     monkeypatch.setattr(feedback, "Feedback", Sound)
     monkeypatch.setattr(
         output, "make_output", lambda mode: lambda text: delivered.append(text) or "copied"
@@ -263,35 +263,60 @@ def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypa
     assert shown == [ui.NEEDS["rewriter"], "copied"]
 
 
-def test_downloads_ask_first(service, monkeypatch):
+def fake_hub(monkeypatch, wait=None):
+    """Hugging Face as a stand-in: writes a few bytes for each file, then waits for `wait`.
+    Returns the keys of the models fetched, in order."""
+    import huggingface_hub
+
+    from jargon import downloads
+
+    fetched = []
+
+    def snapshot_download(repo, revision, allow_patterns, local_dir):
+        [model] = [m for m in downloads.ALL.values() if m.repo == repo]
+        assert revision == model.revision and allow_patterns == list(model.files)
+        for name in allow_patterns:
+            path = model.folder() / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * 1000)
+        fetched.append(model.key)
+        if wait:
+            wait.wait(3)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
+    return fetched
+
+
+def finish_threads():
     import threading
 
-    from jargon import rewriter, translator
+    for thread in threading.enumerate():
+        if thread is not threading.current_thread() and thread.name != "MainThread":
+            thread.join(timeout=3)
 
-    fetched, asked, shown = [], [], service.menu.informed
-    monkeypatch.setattr(rewriter, "download", lambda size: fetched.append(size.name))
-    monkeypatch.setattr(translator, "download", lambda: fetched.append("translator"))
+
+def test_downloads_ask_first(service, monkeypatch):
+    fetched, asked, shown = fake_hub(monkeypatch), [], service.menu.informed
     service.menu.answer = lambda title, text, yes: asked.append(text) or len(asked) > 1
     service.download("translator")  # the first box is cancelled
     service.download("translator")
     service.download("large")
-    for thread in threading.enumerate():
-        if thread is not threading.current_thread() and thread.name != "MainThread":
-            thread.join(timeout=3)
+    finish_threads()
     assert "US$1M" in asked[0] and "Software Mansion" in asked[0] and "1.5 GB" in asked[2]
     assert sorted(fetched) == ["large", "translator"]
     assert "The translator is downloaded" in shown and "The rewriter: better is downloaded" in shown
 
 
-def test_download_command_fetches_the_optional_models(monkeypatch):
-    from jargon import rewriter, translator
+def test_download_command_fetches_every_model(monkeypatch, capsys):
+    from jargon import downloads
 
-    fetched = []
-    monkeypatch.setattr(rewriter, "download", lambda size: fetched.append(size.name))
-    monkeypatch.setattr(translator, "download", lambda: fetched.append("translator"))
+    fetched = fake_hub(monkeypatch)
+    cli.main(["download"])
     cli.main(["download", "--rewriter", "small"])
     cli.main(["download", "--translator"])
-    assert fetched == ["small", "translator"]
+    assert fetched == ["speech", "small", "translator"]
+    assert all(downloads.ALL[key].installed() for key in fetched)
+    assert "US$1M" in capsys.readouterr().out  # the translator's licence, before it downloads
 
 
 def test_linux_question_box(monkeypatch):
@@ -315,52 +340,36 @@ def test_linux_question_box(monkeypatch):
 def test_download_items_show_progress_then_offer_removal(service, monkeypatch):
     import threading
 
-    from jargon import optional
+    from jargon import downloads
 
-    model = optional.MODELS["translator"]
-    release, labels, asked = threading.Event(), [], []
-
-    def fetch():
-        (model.folder() / "model/safetensors/fp16").mkdir(parents=True)
-        (model.folder() / "model/safetensors/fp16/model.safetensors").write_bytes(b"x" * 1000)
-        release.wait(3)
-
-    monkeypatch.setattr(
-        optional, "MODELS", {model.key: optional.Model(**{**model.__dict__, "fetch": fetch})}
-    )
-    service.menu.refresh = lambda: labels.append(service.model_item(model.key))
+    model, release, asked = downloads.TRANSLATOR, threading.Event(), []
+    fake_hub(monkeypatch, wait=release)
     service.menu.answer = lambda title, text, yes: asked.append((title, yes)) or True
-    assert service.model_item(model.key) == ("Download translator (90 MB)…", True)
-    service.download(model.key)
-    assert service.model_item(model.key) == ("Downloading translator… 0%", False)
-    service.download(model.key)  # chosen again while downloading: nothing happens
+    assert service.model_item("translator") == ("Download translator (90 MB)…", True)
+    service.download("translator")
+    assert service.model_item("translator") == ("Downloading translator… 0%", False)
+    service.download("translator")  # chosen again while downloading: nothing happens
     release.set()
-    for thread in threading.enumerate():
-        if thread is not threading.current_thread() and thread.name != "MainThread":
-            thread.join(timeout=3)
-    assert service.model_item(model.key) == ("Remove translator (90 MB)…", True)
-    service.download(model.key)
+    finish_threads()
+    assert service.model_item("translator") == ("Remove translator (90 MB)…", True)
+    service.download("translator")
     assert asked == [("Download the translator?", "Download"), ("Remove the translator?", "Remove")]
     assert not model.folder().exists()
-    assert service.model_item(model.key)[0] == "Download translator (90 MB)…"
+    assert service.model_item("translator")[0] == "Download translator (90 MB)…"
 
 
-def test_progress_counts_what_is_on_disk(tmp_path):
-    from jargon import optional
+def test_progress_counts_what_is_on_disk():
+    from dataclasses import replace
 
-    model = optional.Model(
-        **{
-            **optional.MODELS["translator"].__dict__,
-            "folder": lambda: tmp_path / "m",
-            "bytes": 1000,
-        }
-    )
-    assert optional.progress(model) == 0
-    (tmp_path / "m" / ".cache").mkdir(parents=True)
-    (tmp_path / "m" / ".cache" / "part.incomplete").write_bytes(b"x" * 420)
-    assert optional.progress(model) == 42
-    (tmp_path / "m" / "done").write_bytes(b"x" * 2000)
-    assert optional.progress(model) == 99
+    from jargon import downloads
+
+    model = replace(downloads.TRANSLATOR, bytes=1000)
+    assert model.progress() == 0
+    (model.folder() / ".cache").mkdir(parents=True)
+    (model.folder() / ".cache" / "part.incomplete").write_bytes(b"x" * 420)
+    assert model.progress() == 42
+    (model.folder() / "done").write_bytes(b"x" * 2000)
+    assert model.progress() == 99
 
 
 def test_plans_follow_the_job_and_the_menu(service, monkeypatch, tmp_path):

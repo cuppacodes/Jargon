@@ -170,21 +170,15 @@ def transcribe_file(config: cfg.Config, args: argparse.Namespace) -> None:
 
 
 def fetch(_config: cfg.Config, args: argparse.Namespace) -> None:
-    from jargon import rewriter, translator
-    from jargon.transcriber import download
+    from jargon import downloads, ui
 
-    if getattr(args, "rewriter", None):
-        size = rewriter.SIZES[args.rewriter]
-        target, download = size.folder(), lambda _: rewriter.download(size)
-    elif getattr(args, "translator", False):
-        print("versorMT-EU10 is by Software Mansion S.A. (ai.swmansion.com); its licence is in")
-        print("the download. Companies over US$1M yearly revenue need their licence for work.")
-        target, download = translator.folder(), lambda _: translator.download()
-    else:
-        target = cfg.models_dir() / cfg.MODEL
-    print(f"Downloading to {target} ...")
+    key = args.rewriter or ("translator" if args.translator else "speech")
+    if key in ui.ABOUT:
+        print(ui.ABOUT[key])
+    model = downloads.ALL[key]
+    print(f"Downloading to {model.folder()} ...")
     try:
-        download(target)
+        model.fetch()
     except Exception as e:
         sys.exit(f"jargon: download failed: {e}")
     print("Done.")

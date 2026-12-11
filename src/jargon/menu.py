@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from jargon import ui
+from jargon import downloads, ui
 from jargon.daemon import State
 from jargon.hotkey import describe, friendly, parse
 from jargon.settings import AUTO_TYPE, KEYS, LABELS, Settings
@@ -64,9 +64,6 @@ class Screen(Protocol):
     def explain_typing(self, always: bool) -> None: ...  # what typing needs, if anything
     def run(self) -> None: ...  # until Quit
     def quit(self) -> None: ...
-
-
-DOWNLOADS = ("small", "large", "translator")  # optional.MODELS, in menu order
 
 
 class Menu:
@@ -158,7 +155,7 @@ class Menu:
             Item(ui.EDIT_STYLES, service.edit_styles),
             Item(ui.EDIT_VOCABULARY, service.edit_vocabulary),
             Item(ui.OPEN_NOTES, service.open_notes),
-            *(self._download(key) for key in DOWNLOADS),
+            *(self._download(model.key) for model in downloads.OPTIONAL),
             Item(ui.CHANGE_SHORTCUT, self.change_shortcut),
             *(
                 [Item(ui.PERMISSIONS, lambda: self.screen.explain_typing(always=True))]

@@ -1,0 +1,103 @@
+"""Every model Jargon can download, described once: where it comes from, the files it needs
+and where they go. Only `jargon download` and the menu's download items fetch anything.
+
+(nix/models.nix pins the speech model too, for NixOS; keep its revision the same.)
+"""
+
+from __future__ import annotations
+
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+from jargon import config as cfg
+
+
+@dataclass(frozen=True)
+class Download:
+    key: str  # as in `jargon download` and the menu: "speech", "small", "large", "translator"
+    name: str  # what the menu calls it, e.g. "rewriter: faster"
+    repo: str  # on Hugging Face
+    revision: str
+    files: tuple[str, ...]  # all there means it is installed
+    folder_name: str  # in the models folder
+    size: str = ""  # e.g. "0.55 GB"
+    bytes: int = 0  # about how much it downloads, for the progress
+    needed_by: str = ""  # what styles need it for, "rewriter" or "translator"
+
+    def folder(self) -> Path:
+        return cfg.models_dir() / self.folder_name
+
+    def installed(self) -> bool:
+        return all((self.folder() / f).exists() for f in self.files)
+
+    def fetch(self) -> None:
+        from huggingface_hub import snapshot_download
+
+        self.folder().mkdir(parents=True, exist_ok=True)
+        snapshot_download(
+            self.repo,
+            revision=self.revision,
+            allow_patterns=list(self.files),
+            local_dir=str(self.folder()),
+        )
+
+    def progress(self) -> int:
+        """How much of it is on disk so far, 0 to 99 (unfinished files included)."""
+        files = self.folder().rglob("*") if self.folder().exists() else []
+        done = sum(f.stat().st_size for f in files if f.is_file())
+        return min(99, done * 100 // self.bytes)
+
+    def remove(self) -> None:
+        shutil.rmtree(self.folder(), ignore_errors=True)
+
+
+SPEECH = Download(
+    "speech",
+    "speech model",
+    "istupakov/parakeet-tdt-0.6b-v2-onnx",
+    "0bbb45a3365852604aef28b538a8f066f4ccaa85",
+    ("config.json", "vocab.txt", "encoder-model.int8.onnx", "decoder_joint-model.int8.onnx"),
+    cfg.MODEL,
+)
+SMALL = Download(
+    "small",
+    "rewriter: faster",
+    "onnx-community/Qwen3.5-0.8B-Text-ONNX",
+    "25cdf33f386b487a25f3d743e86442517bdb77ff",
+    ("tokenizer.json", "onnx/model_q4.onnx", "onnx/model_q4.onnx_data"),
+    "rewriter-small",
+    "0.55 GB",
+    571_000_000,
+    "rewriter",
+)
+LARGE = Download(
+    "large",
+    "rewriter: better",
+    "onnx-community/Qwen3.5-2B-ONNX",
+    "315216e893038beefcc6eba41ac168913dd0d879",
+    (
+        "tokenizer.json",
+        "onnx/decoder_model_merged_q4.onnx",
+        "onnx/decoder_model_merged_q4.onnx_data",
+        "onnx/embed_tokens_q4.onnx",
+        "onnx/embed_tokens_q4.onnx_data",
+    ),
+    "rewriter-large",
+    "1.5 GB",
+    1_564_000_000,
+    "rewriter",
+)
+TRANSLATOR = Download(
+    "translator",
+    "translator",
+    "software-mansion/versorMT-EU10",
+    "11ebda936392a389bda04e6fd4a04c6799355fbd",
+    ("config.json", "LICENSE", "model/tokenizer.json", "model/safetensors/fp16/model.safetensors"),
+    "versorMT-EU10",
+    "90 MB",
+    93_500_000,
+    "translator",
+)
+ALL = {d.key: d for d in (SPEECH, SMALL, LARGE, TRANSLATOR)}
+OPTIONAL = (SMALL, LARGE, TRANSLATOR)  # never bundled; downloaded from the menu, in this order

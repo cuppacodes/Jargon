@@ -16,20 +16,16 @@ import json
 import logging
 import re
 import struct
-import threading
 from pathlib import Path
 
 import numpy as np
 
-from jargon import config as cfg
+from jargon.downloads import TRANSLATOR
+from jargon.idle import Idle
 
 log = logging.getLogger(__name__)
 
-REPO = "software-mansion/versorMT-EU10"
-REVISION = "11ebda936392a389bda04e6fd4a04c6799355fbd"
-WEIGHTS = "model/safetensors/fp16/model.safetensors"
-FILES = ["config.json", "LICENSE", "model/tokenizer.json", WEIGHTS]
-SIZE = "90 MB"
+WEIGHTS = "model/safetensors/fp16/model.safetensors"  # downloaded as part of TRANSLATOR
 SOURCE = "en"
 LANGUAGES = {
     "de": "German",
@@ -42,72 +38,55 @@ LANGUAGES = {
     "pt": "Portuguese",
     "ro": "Romanian",
 }
-CREDIT = "versorMT-EU10 by Software Mansion S.A. (ai.swmansion.com)"
 UNK, BOS, EOS = 0, 1, 2
 CHUNK_TOKENS = 400  # the model reads at most 512 tokens at once
-
-
-def folder() -> Path:
-    return cfg.models_dir() / "versorMT-EU10"
-
-
-def installed() -> bool:
-    return (folder() / WEIGHTS).exists()
-
-
-def download() -> None:
-    from huggingface_hub import snapshot_download
-
-    snapshot_download(REPO, revision=REVISION, allow_patterns=FILES, local_dir=str(folder()))
 
 
 class Translator:
     """Loads on first use and unloads after `idle_seconds` without a translation."""
 
     def __init__(self, idle_seconds: float = 600) -> None:
-        self._idle_seconds = idle_seconds
-        self._network: _Network | None = None
-        self._tokenizer = None
-        self._lock = threading.Lock()
-        self._timer: threading.Timer | None = None
+        self._model: Idle[None, _Model] = Idle("translator", lambda _: _Model.load(), idle_seconds)
 
     def translate(self, text: str, target: str) -> str:
         """English `text` into language `target`, line by line (the model drops line breaks)."""
-        with self._lock:
-            if self._timer:
-                self._timer.cancel()
-            if self._network is None:
-                from tokenizers import Tokenizer
-
-                log.info("Loading the translator")
-                self._network = _Network(folder())
-                self._tokenizer = Tokenizer.from_file(str(folder() / "model/tokenizer.json"))
-            lines = [self._line(line, target) for line in text.split("\n")]
-            self._timer = threading.Timer(self._idle_seconds, self.unload)
-            self._timer.daemon = True
-            self._timer.start()
-            return "\n".join(lines)
+        return self._model.use(
+            None, lambda model: "\n".join(model.line(line, target) for line in text.split("\n"))
+        )
 
     def unload(self) -> None:
-        with self._lock:
-            self._network = self._tokenizer = None
+        self._model.unload()
 
-    def _line(self, line: str, target: str) -> str:
+
+class _Model:
+    """The network and its tokenizer."""
+
+    def __init__(self, network: _Network, tokenizer: object) -> None:
+        self.network, self.tokenizer = network, tokenizer
+
+    @classmethod
+    def load(cls) -> _Model:
+        from tokenizers import Tokenizer
+
+        where = TRANSLATOR.folder()
+        return cls(_Network(where), Tokenizer.from_file(str(where / "model/tokenizer.json")))
+
+    def line(self, line: str, target: str) -> str:
         bullet = re.match(r"\s*[-•*]\s+", line)
         prefix, line = (bullet.group(), line[bullet.end() :]) if bullet else ("", line)
         if not line.strip():
             return prefix + line
         out = []
-        for piece in self._pieces(line):
-            tokens = self._network.translate(piece, SOURCE, target)
-            out.append(self._tokenizer.decode(tokens))
+        for piece in self.pieces(line):
+            tokens = self.network.translate(piece, SOURCE, target)
+            out.append(self.tokenizer.decode(tokens))
         return prefix + " ".join(out)
 
-    def _pieces(self, line: str) -> list[list[int]]:
+    def pieces(self, line: str) -> list[list[int]]:
         """Token ids of the line, in runs of whole sentences that the model can read at once."""
         pieces: list[list[int]] = [[]]
         for sentence in re.split(r"(?<=[.!?])\s+", line.strip()):
-            ids = self._tokenizer.encode(sentence, add_special_tokens=False).ids[:CHUNK_TOKENS]
+            ids = self.tokenizer.encode(sentence, add_special_tokens=False).ids[:CHUNK_TOKENS]
             if pieces[-1] and len(pieces[-1]) + len(ids) > CHUNK_TOKENS:
                 pieces.append([])
             pieces[-1] = pieces[-1] + ids

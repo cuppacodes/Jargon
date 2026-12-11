@@ -31,7 +31,6 @@ class Recorder(Protocol):
 class Transcriber(Protocol):
     def check(self) -> None: ...
     def load(self) -> None: ...
-    def unload(self) -> None: ...
     def transcribe(self, audio: np.ndarray) -> str: ...
 
 
@@ -86,7 +85,6 @@ class Daemon:
         feedback: Feedback,
         plan_for: Callable[[Job], Plan],
         max_record_seconds: float = 120,
-        idle_unload_seconds: float = 600,
         run_in_background: Callable[[Callable[[], None]], None] = _in_thread,
         on_state_change: Callable[[State, Job], None] = lambda state, job: None,
         on_dictation: Callable[[str], None] = lambda text: None,
@@ -101,7 +99,6 @@ class Daemon:
         self._feedback = feedback
         self._plan_for = plan_for
         self._max_record_seconds = max_record_seconds
-        self._idle_unload_seconds = idle_unload_seconds
         self._background = run_in_background
         self._on_state_change = on_state_change
         self._on_dictation = on_dictation
@@ -111,7 +108,6 @@ class Daemon:
         self._state = State.IDLE
         self._recording_id = 0
         self._max_timer: threading.Timer | None = None
-        self._idle_timer: threading.Timer | None = None
         self._unsplit = np.zeros(0, dtype=np.float32)  # audio not yet queued as a phrase
         self._segments: queue.Queue[np.ndarray | None] = queue.Queue()
         self._worker_running = False
@@ -132,9 +128,8 @@ class Daemon:
                 log.info("Still transcribing; toggle ignored")
 
     def shutdown(self) -> None:
-        for timer in (self._max_timer, self._idle_timer):
-            if timer:
-                timer.cancel()
+        if self._max_timer:
+            self._max_timer.cancel()
 
     # The methods below are called with self._lock held.
 
@@ -152,8 +147,6 @@ class Daemon:
         self._set_state(State.RECORDING)
         self._recording_id += 1
         self._feedback.start()
-        if self._idle_timer:
-            self._idle_timer.cancel()
         # Load the model while the user speaks, so it is ready when they stop.
         self._background(self._preload)
         self._unsplit = np.zeros(0, dtype=np.float32)
@@ -263,10 +256,6 @@ class Daemon:
             with self._lock:
                 self._worker_running = False
                 self._set_state(State.IDLE)
-                if self._idle_unload_seconds > 0:
-                    self._idle_timer = self._timer(
-                        self._idle_unload_seconds, self._transcriber.unload
-                    )
 
     def _set_state(self, state: State) -> None:
         self._state = state
