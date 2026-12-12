@@ -2,7 +2,7 @@
 
 import pytest
 
-from jargon import audio, cli, commands, feedback, ipc, output, transcriber
+from jargon import audio, cli, clipboard, commands, feedback, ipc, output, transcriber
 from jargon.config import Config
 from jargon.hotkey import friendly
 from jargon.output import Delivered
@@ -36,7 +36,7 @@ def service(monkeypatch):
     monkeypatch.setattr(
         output, "make_output", lambda mode: lambda text: delivered.append(text) or Delivered.COPIED
     )
-    monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
+    monkeypatch.setattr(clipboard, "copy", copied.append)
     monkeypatch.setattr(ipc, "Server", lambda port, handle: None)
     s = Service(Config(history=True), commands.Unbound())
     s.delivered, s.copied, s.menu = delivered, copied, Menu()
@@ -333,12 +333,11 @@ def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypa
 
 
 def test_a_missing_model_is_mentioned_even_if_nothing_was_heard(service, monkeypatch, tmp_path):
-    from jargon import output, rewriter, ui
+    from jargon import rewriter, ui
     from jargon.daemon import Job
 
     _style(monkeypatch, tmp_path, "[formal]\ninstruction = 'Be formal.'\n")
     monkeypatch.setattr(rewriter, "installed", lambda faster=False: None)
-    monkeypatch.setattr(output, "copy_to_clipboard", lambda text: None)
     service.plan_for(Job(style="formal"))  # and nothing is delivered
     service.copy("an earlier dictation")  # from Recent
     assert service.result == ui.NEEDS["rewriter"]

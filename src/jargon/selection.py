@@ -8,10 +8,9 @@ only with the typing permission, so without it the clipboard is read instead.
 from __future__ import annotations
 
 import logging
-import shutil
-import subprocess
 import time
 
+from jargon import clipboard
 from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
 from jargon.hotkey import may_type
 
@@ -23,59 +22,26 @@ COPY_WAIT = 0.5  # how long to wait for the app to copy the selection
 def text() -> str:
     """The selected text, or the clipboard's if nothing is selected (or can't be copied)."""
     if IS_LINUX:
-        return _linux("--primary") or _linux()
-    before = paste()
+        return clipboard.paste(primary=True) or clipboard.paste()
+    before = clipboard.paste()
     if IS_MACOS and not may_type():
         return before
-    count = _changes()
+    count = clipboard.changes()
     _press_copy()
     deadline = time.monotonic() + COPY_WAIT
     while time.monotonic() < deadline:
         time.sleep(0.02)
-        if _changes() != count and (copied := paste()):
-            copy_to(before)  # the selection replaced it
+        if clipboard.changes() != count and (copied := clipboard.paste()):
+            _put_back(before)  # the selection replaced it
             return copied
     return before
 
 
-def paste() -> str:
-    if IS_MACOS:
-        return _output(["pbpaste"])
-    if IS_WINDOWS:
-        return _windows_clipboard()
-    return _linux()
-
-
-def copy_to(text: str) -> None:
-    from jargon.output import copy_to_clipboard
-
+def _put_back(text: str) -> None:
     try:
-        copy_to_clipboard(text)
+        clipboard.copy(text)
     except Exception as e:
         log.warning("Could not put the clipboard back: %s", e)
-
-
-def _changes() -> int:
-    """How many times the clipboard has changed."""
-    if IS_MACOS:
-        from AppKit import NSPasteboard
-
-        return int(NSPasteboard.generalPasteboard().changeCount())
-    import ctypes
-
-    return int(ctypes.windll.user32.GetClipboardSequenceNumber())
-
-
-def _linux(*options: str) -> str:
-    return _output(["wl-paste", "--no-newline", *options])
-
-
-def _output(command: list[str]) -> str:
-    if shutil.which(command[0]) is None:
-        log.warning("'%s' is not installed", command[0])
-        return ""
-    result = subprocess.run(command, capture_output=True, timeout=2)
-    return result.stdout.decode(errors="replace") if result.returncode == 0 else ""
 
 
 def _press_copy() -> None:
@@ -91,24 +57,3 @@ def _press_copy() -> None:
             keyboard.release(key)
     with keyboard.pressed(Key.cmd if IS_MACOS else Key.ctrl):
         keyboard.tap("c")
-
-
-def _windows_clipboard() -> str:
-    import ctypes
-
-    CF_UNICODETEXT = 13
-    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
-    user32.GetClipboardData.restype = ctypes.c_void_p
-    kernel32.GlobalLock.restype = ctypes.c_wchar_p
-    kernel32.GlobalLock.argtypes = kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
-    if not user32.OpenClipboard(None):
-        return ""
-    try:
-        handle = user32.GetClipboardData(CF_UNICODETEXT)
-        if not handle:
-            return ""
-        text = kernel32.GlobalLock(handle) or ""
-        kernel32.GlobalUnlock(handle)
-        return text
-    finally:
-        user32.CloseClipboard()

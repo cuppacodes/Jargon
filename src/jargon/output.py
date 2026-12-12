@@ -9,7 +9,8 @@ from collections.abc import Callable
 from enum import StrEnum
 from functools import cache
 
-from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
+from jargon import clipboard
+from jargon.config import IS_LINUX, IS_MACOS
 from jargon.hotkey import may_type, request_typing_permission
 
 
@@ -30,19 +31,10 @@ class OutputError(RuntimeError):
     pass
 
 
-def _run(cmd: list[str], data: bytes | None = None) -> None:
+def _run(cmd: list[str]) -> None:
     if shutil.which(cmd[0]) is None:
         raise OutputError(f"'{cmd[0]}' is not installed")
-    subprocess.run(cmd, input=data, check=True)
-
-
-def copy_to_clipboard(text: str) -> None:
-    if IS_WINDOWS:
-        _run(["clip"], text.encode("utf-16"))  # clip.exe reads UTF-16 with a BOM
-    elif IS_MACOS:
-        _run(["pbcopy"], text.encode())
-    else:
-        _run(["wl-copy"], text.encode())
+    subprocess.run(cmd, check=True)
 
 
 def type_text(text: str) -> Delivered:
@@ -51,11 +43,11 @@ def type_text(text: str) -> Delivered:
             _run(["ydotool", "type", "--", text])  # GNOME blocks app-level typing
         except (OutputError, subprocess.CalledProcessError) as e:
             log.warning("ydotool can't type (%s); copied to the clipboard instead", e)
-            copy_to_clipboard(text.strip())
+            clipboard.copy(text.strip())
             return Delivered.COPIED
     elif IS_MACOS and not may_type():
         log.warning("No typing permission; copied to the clipboard instead")
-        copy_to_clipboard(text.strip())
+        clipboard.copy(text.strip())
         return Delivered.COPIED
     else:
         keyboard().type(text)
@@ -80,7 +72,7 @@ def make_output(mode: str) -> Output:
         return lambda text: type_text(text + " ")
 
     def copy(text: str) -> Delivered:
-        copy_to_clipboard(text)
+        clipboard.copy(text)
         return Delivered.COPIED
 
     return copy

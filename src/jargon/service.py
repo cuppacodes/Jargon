@@ -15,6 +15,7 @@ import numpy as np
 
 from jargon import (
     audio,
+    clipboard,
     commands,
     downloads,
     editing,
@@ -248,7 +249,7 @@ class Service:
     def copy(self, text: str) -> None:
         """A dictation chosen from the Recent menu. Always copied: typing into a menu is no use."""
         try:
-            output.copy_to_clipboard(text)
+            clipboard.copy(text)
             self._report(Delivered.COPIED)
         except Exception:
             log.exception("Could not copy")
