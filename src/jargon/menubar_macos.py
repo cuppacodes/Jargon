@@ -22,7 +22,7 @@ from AppKit import (
 from Foundation import NSURL, NSData, NSObject
 from PyObjCTools import AppHelper
 
-from jargon import ui
+from jargon import icons, ui
 from jargon.daemon import State
 from jargon.hotkey import may_type, typing_permission
 from jargon.menu import Item, Menu
@@ -163,7 +163,7 @@ def _menu_bar_image(state: State) -> NSImage:
     """The same microphone as on Windows and Linux. Idle is a template: macOS tints it."""
     template = state is State.IDLE
     png = io.BytesIO()
-    ui.microphone("#000000" if template else ui.COLOURS[state], 36).save(png, "PNG")
+    icons.microphone("#000000" if template else icons.COLOURS[state], 36).save(png, "PNG")
     data = png.getvalue()
     image = NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(data, len(data)))
     image.setSize_(NSMakeSize(18, 18))

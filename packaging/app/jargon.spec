@@ -29,13 +29,13 @@ for package in ("onnx_asr", "onnxruntime", "tokenizers", *(["dbus_fast"] if is_l
 runtime_hooks = []
 icon = None
 if is_mac:
-    from jargon.ui import app_icon
+    from jargon.icons import app_icon
 
     hiddenimports += ["pynput.keyboard._darwin", "pynput.mouse._darwin"]
     icon = os.path.join(workpath, "jargon.png")  # PyInstaller turns it into an .icns
     app_icon(1024).save(icon)
 elif is_windows:
-    from jargon.ui import app_icon
+    from jargon.icons import app_icon
 
     hiddenimports += ["pynput.keyboard._win32", "pynput.mouse._win32", "pystray._win32"]
     icon = os.path.join(workpath, "jargon.ico")

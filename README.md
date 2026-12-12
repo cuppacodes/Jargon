@@ -397,7 +397,8 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `menubar_macos.py` | Draws it in the macOS menu bar (AppKit) |
 | `tray_windows.py` | Draws it in the Windows system tray (pystray) |
 | `tray_linux.py` | Draws it in the Linux top bar (D-Bus) |
-| `ui.py` | The pictures and wording all three menus share, including each download's |
+| `ui.py` | The wording all three menus share, including each download's |
+| `icons.py` | The microphone and the app icon all three menus share |
 | `notify_linux.py` | Linux pop-ups |
 
 `daemon.py` depends only on small interfaces, so swapping the speech model

@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import pystray
 
-from jargon import ui
+from jargon import icons, ui
 from jargon.daemon import State
 from jargon.menu import Item, Menu
 
@@ -21,7 +21,7 @@ class Tray:
     def __init__(self, menu: Menu) -> None:
         self._menu = menu
         self._asking = threading.Lock()  # one box at a time
-        self._images = {state: ui.microphone(colour) for state, colour in ui.COLOURS.items()}
+        self._images = {state: icons.microphone(colour) for state, colour in icons.COLOURS.items()}
         # pystray asks for the items each time the menu opens.
         self._icon = pystray.Icon(
             "jargon",

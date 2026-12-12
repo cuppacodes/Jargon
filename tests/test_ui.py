@@ -8,11 +8,11 @@ def test_status_shows_a_style_while_recording():
 
 
 def test_rewriting_has_a_status_and_colour():
-    from jargon import ui
+    from jargon import icons, ui
     from jargon.daemon import State
 
     assert ui.status(State.REWRITING, "", "Ctrl+Alt+J") == "Rewriting…"
-    assert len(set(ui.COLOURS.values())) == len(State)
+    assert len(set(icons.COLOURS.values())) == len(State)
 
 
 def test_download_items_name_their_size():

@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dbus_fast import Message, MessageType, Variant
 from dbus_fast.aio import MessageBus
 
-from jargon import notify_linux, ui
+from jargon import icons, notify_linux
 from jargon.menu import Item, Menu
 
 log = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ FIRST_CHILD = 100  # a submenu's entries (Recent): 100, 101, ...; the menu's own
 
 def pixmap(colour: str, size: int) -> list:
     """The microphone as StatusNotifierItem wants it: width, height, ARGB bytes."""
-    rgba = ui.microphone(colour, size).tobytes()
+    rgba = icons.microphone(colour, size).tobytes()
     argb = bytearray(len(rgba))
     argb[0::4], argb[1::4], argb[2::4], argb[3::4] = rgba[3::4], rgba[0::4], rgba[1::4], rgba[2::4]
     return [size, size, bytes(argb)]
@@ -46,7 +46,7 @@ class Tray:
         self._menu = menu
         self._revision = 1
         self._shape: list[int] = []  # the entry ids, to see when the layout changes
-        self._icons = {s: [pixmap(c, size) for size in (24, 48)] for s, c in ui.COLOURS.items()}
+        self._icons = {s: [pixmap(c, size) for size in (24, 48)] for s, c in icons.COLOURS.items()}
         self._loop = asyncio.new_event_loop()
         self._quit = asyncio.Event()
         self._bus: MessageBus | None = None
