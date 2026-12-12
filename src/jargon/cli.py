@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 
 from jargon import config as cfg
@@ -206,8 +207,12 @@ def _setup_logging() -> None:
     log_dir = cfg.data_dir()
     log_dir.mkdir(parents=True, exist_ok=True)
     handlers: list[logging.Handler] = [logging.FileHandler(log_dir / "jargon.log")]
-    if sys.stderr is not None:  # None under pythonw on Windows
+    if sys.stderr is not None:  # None in the windowed Windows app (and under pythonw)
         handlers.append(logging.StreamHandler())
+    # Libraries write there regardless (huggingface_hub's progress bars crashed every download).
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w"))  # noqa: SIM115
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",

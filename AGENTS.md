@@ -175,6 +175,9 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
   so `transcriber.py` forces `CPUExecutionProvider`.
 - **PyInstaller paths.** The spec's `workpath` is `<--workpath>/jargon`, and relative
   paths resolve from the repo root.
+- **Windowed Windows app has no console.** `sys.stdout`/`sys.stderr` are `None` there, and
+  huggingface_hub's progress bar crashed every download ("check the internet connection").
+  `_setup_logging` points them at `os.devnull`.
 - **Model cache.** Downloads leave a `.cache` folder inside the model directory; the build
   scripts delete it before bundling.
 - **Settings during a recording.** Output settings are fixed when a recording starts and
