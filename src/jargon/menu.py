@@ -18,10 +18,10 @@ from jargon.settings import (
     FASTER_REWRITER,
     INSIGHTS,
     KEYS,
-    LABELS,
     ONLY_MY_VOICE,
     READ_SPEED,
     READ_VOICE,
+    TOGGLES,
     Settings,
 )
 
@@ -129,15 +129,7 @@ class Menu:
             LINE,
             Item(ui.RECENT, enabled=bool(recent), children=recent),
             LINE,
-            *(
-                Item(
-                    LABELS[key],
-                    lambda key=key: self.flip(key),
-                    enabled=settings.is_available(key),
-                    checked=settings.is_on(key),
-                )
-                for key in KEYS
-            ),
+            *map(self._toggle, KEYS),
             Item(ui.VOICE_FILTER, children=self._voice_filter()),
             Item(ui.READ_ALOUD, children=self._read_aloud()),
             Item(ui.INSIGHTS, children=self._insights()),
@@ -147,12 +139,7 @@ class Menu:
             Item(ui.EDIT_VOCABULARY, service.edit_vocabulary),
             Item(ui.OPEN_NOTES, service.open_notes),
             *map(self._download, (downloads.SMALL, downloads.LARGE, downloads.TRANSLATOR)),
-            Item(
-                LABELS[FASTER_REWRITER],
-                lambda: self.flip(FASTER_REWRITER),
-                enabled=downloads.SMALL.installed() and downloads.LARGE.installed(),
-                checked=self._settings.is_on(FASTER_REWRITER),
-            ),
+            self._toggle(FASTER_REWRITER),
             Item(ui.CHANGE_SHORTCUT, self.change_shortcut),
             *(
                 [Item(ui.PERMISSIONS, lambda: self.screen.explain_typing(always=True))]
@@ -165,10 +152,13 @@ class Menu:
         return View(state, status, shortcut, settings.config.types, items)
 
     def _insights(self) -> tuple[Item, ...]:
-        on = self._settings.is_on(INSIGHTS)
         return (
-            Item(LABELS[INSIGHTS], lambda: self.flip(INSIGHTS), checked=on),
-            Item(ui.SHOW_INSIGHTS, self._service.insights.show, enabled=on),
+            self._toggle(INSIGHTS),
+            Item(
+                ui.SHOW_INSIGHTS,
+                self._service.insights.show,
+                enabled=self._settings.is_on(INSIGHTS),
+            ),
             Item(ui.RESET_INSIGHTS, self.reset_insights),
         )
 
@@ -180,12 +170,7 @@ class Menu:
         installed, voiceprint = downloads.VOICE.installed(), voice.load()
         known = voiceprint is not None
         return (
-            Item(
-                LABELS[ONLY_MY_VOICE],
-                lambda: self.flip(ONLY_MY_VOICE),
-                enabled=installed and known,
-                checked=self._settings.is_on(ONLY_MY_VOICE),
-            ),
+            self._toggle(ONLY_MY_VOICE),
             *([Item(ui.learned(voiceprint.learned_seconds()), enabled=False)] if known else []),
             Item(ui.LEARN_AGAIN if known else ui.LEARN_VOICE, self.learn_voice, enabled=installed),
             Item(ui.FORGET_VOICE, self.forget_voice, enabled=known),
@@ -222,6 +207,15 @@ class Menu:
             ),
             LINE,
             self._download(downloads.READER),
+        )
+
+    def _toggle(self, key: str) -> Item:
+        settings = self._settings
+        return Item(
+            TOGGLES[key].label,
+            lambda: self.flip(key),
+            enabled=settings.is_available(key),
+            checked=settings.is_on(key),
         )
 
     def _download(self, model: Download) -> Item:
@@ -275,16 +269,14 @@ class Menu:
         except ValueError:
             self.screen.tell(*ui.TOO_LITTLE)
             return
-        if not self._settings.is_on(ONLY_MY_VOICE):
-            self._settings.flip(ONLY_MY_VOICE)
+        self._settings.set(ONLY_MY_VOICE, True)
         self.screen.redraw()
         self.screen.inform(*ui.LEARNED)
 
     def forget_voice(self) -> None:
         if self.screen.confirm(ui.FORGET_TITLE, ui.FORGET_TEXT, ui.FORGET_VOICE):
             voice.forget()
-            if self._settings.is_on(ONLY_MY_VOICE):
-                self._settings.flip(ONLY_MY_VOICE)
+            self._settings.set(ONLY_MY_VOICE, False)
             self.screen.redraw()
 
     def change_shortcut(self) -> None:

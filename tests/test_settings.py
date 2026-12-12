@@ -53,7 +53,8 @@ def test_phrase_mode_pauses_with_auto_type_and_comes_back(s):
 
 def test_start_at_login(s):
     s.flip(START_AT_LOGIN)
-    assert (s.login, s.saved, s.applied) == ([True], {"start_at_login": True}, [])
+    assert (s.login, s.saved) == ([True], {"start_at_login": True})
+    assert s.applied[-1].start_at_login
 
 
 def test_start_at_login_stays_put_if_the_system_refuses(s):
