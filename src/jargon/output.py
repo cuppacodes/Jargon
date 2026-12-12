@@ -10,7 +10,7 @@ from enum import StrEnum
 from functools import cache
 
 from jargon import clipboard
-from jargon.config import IS_LINUX, IS_MACOS
+from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
 from jargon.hotkey import may_type, request_typing_permission
 
 
@@ -49,9 +49,30 @@ def type_text(text: str) -> Delivered:
         log.warning("No typing permission; copied to the clipboard instead")
         clipboard.copy(text.strip())
         return Delivered.COPIED
+    elif IS_WINDOWS and not _modifiers_let_go():
+        log.warning("Modifier keys still held; copied to the clipboard instead")
+        clipboard.copy(text.strip())
+        return Delivered.COPIED
     else:
         keyboard().type(text)
     return Delivered.TYPED
+
+
+def _modifiers_let_go(timeout: float = 3.0) -> bool:
+    """Wait for Ctrl, Alt, Shift and Win to be let go. The hotkey's keys are often still held
+    when the text is ready, and Windows adds them to every typed letter (Ctrl+Alt+H, ...),
+    which set off shortcuts all over the system."""
+    import ctypes
+    import time
+
+    held = ctypes.windll.user32.GetAsyncKeyState
+    keys = (0x10, 0x11, 0x12, 0x5B, 0x5C)  # VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN
+    deadline = time.monotonic() + timeout
+    while any(held(k) & 0x8000 for k in keys):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.02)
+    return True
 
 
 @cache

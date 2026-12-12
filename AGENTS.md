@@ -178,6 +178,10 @@ Tests: `uv run pytest` (Linux and macOS each skip the other's icon or hotkey tes
 - **Windowed Windows app has no console.** `sys.stdout`/`sys.stderr` are `None` there, and
   huggingface_hub's progress bar crashed every download ("check the internet connection").
   `_setup_logging` points them at `os.devnull`.
+- **Typing on Windows waits for the modifiers.** The hotkey's Ctrl+Alt are often still held
+  when the text is ready, and Windows adds held keys to every typed letter (shortcuts fired
+  all over). `output._modifiers_let_go` waits up to 3 s, else the text is copied instead.
+  macOS doesn't need it: pynput sets each event's modifier flags itself.
 - **Model cache.** Downloads leave a `.cache` folder inside the model directory; the build
   scripts delete it before bundling.
 - **Settings during a recording.** Output settings are fixed when a recording starts and
