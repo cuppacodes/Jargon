@@ -8,7 +8,7 @@ import queue
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import numpy as np
@@ -66,6 +66,16 @@ class Plan:
     steps: Steps = Steps()
     by_phrase: bool = False
     hear: Callable[[np.ndarray], np.ndarray] = lambda audio: audio
+
+
+@dataclass
+class Heard:
+    """What a dictation's audio gave, so far."""
+
+    texts: list[str] = field(default_factory=list)  # each piece, after its steps
+    samples: int = 0  # recorded, for insights
+    failed: bool = False
+    by_phrase: bool = False  # still delivering each phrase as it comes
 
 
 class State(enum.Enum):
@@ -211,52 +221,65 @@ class Daemon:
                 self._poll_phrases()
 
     def _transcribe_all(self, segments: queue.Queue[np.ndarray | None], plan: Plan) -> None:
-        """Transcribe queued audio in order until the end-of-dictation marker."""
-        output, by_phrase, steps, hear = plan.deliver, plan.by_phrase, plan.steps, plan.hear
-        texts: list[str] = []
-        samples = 0  # recorded, for insights
-        failed = False
+        self._finish(self._hear_all(segments, plan), plan)
+
+    def _hear_all(self, segments: queue.Queue[np.ndarray | None], plan: Plan) -> Heard:
+        """Transcribe queued audio in order until the end-of-dictation marker, delivering each
+        phrase as it comes if the plan says so."""
+        heard = Heard(by_phrase=plan.by_phrase)
         held = np.zeros(0, dtype=np.float32)  # audio too faint to be sure of, so far
         while True:
             segment = segments.get()
             last = segment is None
             if last and held.size == 0:
-                break
-            samples += 0 if last else segment.size
+                return heard
+            heard.samples += 0 if last else segment.size
             try:
                 audio = held if last else np.concatenate([held, segment])
                 speech = prepare(audio, last)
                 held = audio if speech is None else np.zeros(0, dtype=np.float32)
-                text = self._transcriber.transcribe(hear(speech)) if speech is not None else ""
-                text = steps.each_piece(text) if text else text
-                if text:
-                    texts.append(text)
-                    if by_phrase and output(text) is Delivered.COPIED:
-                        # Typing isn't possible: copy everything at the end instead, as each
-                        # phrase would replace the one before it on the clipboard.
-                        by_phrase = False
+                if speech is not None:
+                    self._hear_piece(speech, plan, heard)
             except Exception:
                 log.exception("Transcription failed")
-                failed = True
+                heard.failed = True
             if last:
-                break
-        words = len(" ".join(texts).split())
-        if texts and steps.at_end:
-            with self._lock:
-                self._set_state(State.REWRITING)
-            try:
-                texts = [steps.at_end(" ".join(texts))]
-            except Exception:
-                log.exception("Rewriting failed; delivering the text as it was")
-                failed = True
+                return heard
+
+    def _hear_piece(self, speech: np.ndarray, plan: Plan, heard: Heard) -> None:
+        text = self._transcriber.transcribe(plan.hear(speech))
+        if not text:
+            return
+        text = plan.steps.each_piece(text)
+        if not text:
+            return
+        heard.texts.append(text)
+        if heard.by_phrase and plan.deliver(text) is Delivered.COPIED:
+            # Typing isn't possible: copy everything at the end instead, as each phrase
+            # would replace the one before it on the clipboard.
+            heard.by_phrase = False
+
+    def _finish(self, heard: Heard, plan: Plan) -> None:
+        """Rewrite the whole text if the plan says so, deliver it, and say how it went."""
         try:
-            if texts and not by_phrase:
-                output(" ".join(texts))
-            if texts:
-                self._on_dictation(" ".join(texts), words, samples / SAMPLE_RATE)
-            if failed or not texts:
-                if not texts:
-                    log.info("Nothing heard")
+            if not heard.texts:
+                log.info("Nothing heard")
+                self._feedback.error()
+                return
+            text, failed = " ".join(heard.texts), heard.failed
+            words = len(text.split())  # spoken, before any rewriting
+            if plan.steps.at_end:
+                with self._lock:
+                    self._set_state(State.REWRITING)
+                try:
+                    text = plan.steps.at_end(text)
+                except Exception:
+                    log.exception("Rewriting failed; delivering the text as it was")
+                    failed = True
+            if not heard.by_phrase:
+                plan.deliver(text)
+            self._on_dictation(text, words, heard.samples / SAMPLE_RATE)
+            if failed:
                 self._feedback.error()
             else:
                 self._feedback.done()
