@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from jargon import autosetup, cli, notify_linux
+from jargon import autosetup, cli, notify_linux, service
 from jargon.config import Config
 from jargon.hotkey import describe
 
@@ -19,13 +19,13 @@ def test_announce(monkeypatch, already_running, title):
 
 
 def test_opening_the_app_twice_says_it_is_already_running(monkeypatch):
-    def port_in_use(config, app):
+    def port_in_use(config, binder):
         raise SystemExit(0)
 
     shown = []
     monkeypatch.setattr(cli.cfg, "IS_LINUX", True)
     monkeypatch.setattr(cli, "_setup_logging", lambda: None)
-    monkeypatch.setattr(cli, "Service", port_in_use)
+    monkeypatch.setattr(service, "Service", port_in_use)
     monkeypatch.setattr(autosetup, "run", lambda start_at_login: None)
     monkeypatch.setattr(autosetup, "import_gnome_shortcuts", lambda config: config)
     monkeypatch.setattr(notify_linux, "announce", lambda key, already_running: shown.append(key))

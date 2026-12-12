@@ -2,19 +2,27 @@
 
 from types import SimpleNamespace
 
-from jargon import downloads, ui
+from jargon import downloads
 from jargon.config import Config
+from jargon.daemon import NORMAL, State
+from jargon.history import History
 from jargon.menu import Menu
 from jargon.settings import Settings
 
 
 class FakeService:
-    """Keeps what the menu asked it to do; downloads' states are in `status`."""
+    """Keeps what the menu asked it to do; downloads' states are in `status`, by model."""
 
     def __init__(self):
         self.calls = []
-        self.status = {key: "absent" for key in downloads.ALL}
-        self.heard = []  # what record_voice "recorded", for learn_voice
+        self.status = {model: "absent" for model in downloads.ALL.values()}
+        self.daemon = SimpleNamespace(state=State.IDLE, job=NORMAL)
+        self.result = ""
+        self.history = History(on=True)
+        self.insights = SimpleNamespace(
+            show=lambda: self.calls.append("insights"),
+            reset=lambda: self.calls.append("reset insights"),
+        )
         self.reader = SimpleNamespace(reading=False)
         self.hotkeys = {"read": "<ctrl>+<alt>+r"}
 
@@ -36,18 +44,15 @@ class FakeService:
     def open_notes(self):
         self.calls.append("notes")
 
-    def show_insights(self):
-        self.calls.append("insights")
+    def download_status(self, model):
+        return self.status[model]
 
-    def reset_insights(self):
-        self.calls.append("reset insights")
+    def fetch(self, model, done):
+        self.calls.append(("download", model.key))
+        done(True)
 
-    def model_item(self, key):
-        model = downloads.ALL[key]
-        return ui.model_item(model.name, model.size, self.status[key])
-
-    def download(self, key):
-        self.calls.append(("download", key))
+    def remove(self, model):
+        self.calls.append(("remove", model.key))
 
     def record_voice(self):
         self.calls.append("record")
@@ -58,9 +63,6 @@ class FakeService:
         if audio != "the passage":
             raise ValueError("too little speech")
 
-    def forget_voice(self):
-        self.calls.append("forget")
-
 
 class FakeScreen:
     """Answers the shortcut box from `answers`; keeps everything else it is asked."""
@@ -69,7 +71,7 @@ class FakeScreen:
 
     def __init__(self, menu):
         self.redraws, self.answers, self.asked, self.told = 0, [], [], []
-        self.explained, self.informed, self.quit_called = [], [], False
+        self.explained, self.informed, self.confirmed, self.quit_called = [], [], [], False
 
     def redraw(self):
         self.redraws += 1
@@ -81,6 +83,7 @@ class FakeScreen:
         self.informed.append(title)
 
     def confirm(self, title, text, yes):
+        self.confirmed.append((title, yes))
         return True
 
     def ask(self, title, text, value):

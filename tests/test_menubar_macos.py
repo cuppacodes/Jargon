@@ -44,7 +44,8 @@ def test_choosing_runs_the_item(menu):
 
 
 def test_redraw_follows_the_state(menu):
-    menu.show(State.TRANSCRIBING, "")
+    menu.service.daemon.state = State.TRANSCRIBING
+    menu.changed()
     menu.screen._draw()  # what redraw() does on the main thread
     toggle = drawn(menu.screen._ns_menu)[1]
     assert not toggle.isEnabled()
@@ -53,7 +54,7 @@ def test_redraw_follows_the_state(menu):
 def test_recent_is_a_submenu(menu):
     from datetime import datetime
 
-    menu.show_history([(datetime(2026, 1, 1, 9, 41), "hello there")])
+    menu.service.history.add("hello there", datetime(2026, 1, 1, 9, 41))
     menu.screen._draw()
     recent = next(e for e in drawn(menu.screen._ns_menu) if e.title() == "Recent")
     [entry] = drawn(recent.submenu())

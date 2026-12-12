@@ -18,7 +18,8 @@ def test_rewriting_has_a_status_and_colour():
 def test_download_items_name_their_size():
     from jargon import downloads, ui
 
-    assert [ui.model_item(m.name, m.size, "absent")[0] for m in downloads.OPTIONAL] == [
+    models = (downloads.SMALL, downloads.LARGE, downloads.TRANSLATOR)
+    assert [ui.model_item(m, "absent")[0] for m in models] == [
         "Download rewriter: faster (0.55 GB)…",
         "Download rewriter: better (1.5 GB)…",
         "Download translator (90 MB)…",

@@ -105,7 +105,7 @@ class Daemon:
         self._background = run_in_background
         self._on_state_change = on_state_change
         self._on_dictation = on_dictation
-        self._job = NORMAL  # the current or last recording's
+        self._job = NORMAL
 
         self._lock = threading.Lock()
         self._state = State.IDLE
@@ -119,6 +119,11 @@ class Daemon:
     @property
     def state(self) -> State:
         return self._state
+
+    @property
+    def job(self) -> Job:
+        """The current or last recording's."""
+        return self._job
 
     def toggle(self, job: Job = NORMAL) -> None:
         """Start a recording for `job`, or stop the current one (whose job still applies)."""

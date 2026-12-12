@@ -164,4 +164,3 @@ READER = Download(  # Kyutai's Pocket TTS, exported by packaging/export-speaker.
     ),
 )
 ALL = {d.key: d for d in (SPEECH, SMALL, LARGE, TRANSLATOR, VOICE, READER)}
-OPTIONAL = (SMALL, LARGE, TRANSLATOR)  # never bundled; downloaded from the menu, in this order

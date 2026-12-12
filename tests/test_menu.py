@@ -4,8 +4,8 @@ from datetime import datetime
 
 from fakes import FakeScreen, find, labels, make_menu
 
-from jargon import ui
-from jargon.daemon import State
+from jargon import downloads, ui
+from jargon.daemon import NORMAL, Job, State
 from jargon.hotkey import describe, friendly
 from jargon.output import Delivered
 
@@ -51,18 +51,19 @@ def test_only_a_system_that_asks_permission_has_permissions():
 
 def test_the_menu_follows_the_dictation():
     menu = make_menu()
+    service, daemon = menu.service, menu.service.daemon
     toggle = lambda: menu.view().items[1]  # noqa: E731
-    menu.show(State.RECORDING, "email")
+    daemon.state, daemon.job = State.RECORDING, Job(style="email")
     assert menu.view().status == f"Recording (email)… press {KEYS} to stop"
     assert toggle().label == f"Stop dictation ({KEYS})" and toggle().enabled
-    menu.show(State.TRANSCRIBING, "email")
+    daemon.state = State.TRANSCRIBING
     assert not toggle().enabled
-    menu.show_result(Delivered.COPIED)
-    menu.show(State.IDLE, "email")
+    service.result, daemon.state = Delivered.COPIED, State.IDLE
     assert menu.view().status == ui.RESULTS[Delivered.COPIED]
-    menu.show(State.RECORDING, "default")  # a new recording clears the last result
+    service.result, daemon.state, daemon.job = "", State.RECORDING, NORMAL
     assert menu.view().status.startswith("Recording…")
-    assert menu.screen.redraws == 5
+    menu.changed()
+    assert menu.screen.redraws == 1
 
 
 def test_items_do_what_they_say():
@@ -85,9 +86,8 @@ def test_items_do_what_they_say():
 
 def test_download_items_follow_the_service():
     menu = make_menu()
-    menu.service.status["large"] = 42
-    menu.service.status["translator"] = "installed"
-    menu.refresh()
+    menu.service.status[downloads.LARGE] = 42
+    menu.service.status[downloads.TRANSLATOR] = "installed"
     downloading = find(menu, "Downloading rewriter: better… 42%")
     assert not downloading.enabled
     assert find(menu, "Remove translator (90 MB)…").enabled
@@ -97,9 +97,8 @@ def test_recent_lists_dictations_and_copies_one():
     menu = make_menu()
     recent = find(menu, "Recent")
     assert recent.children == () and not recent.enabled
-    menu.show_history(
-        [(datetime(2026, 1, 1, 9, 41), "second"), (datetime(2026, 1, 1, 9, 40), "first")]
-    )
+    menu.service.history.add("first", datetime(2026, 1, 1, 9, 40))
+    menu.service.history.add("second", datetime(2026, 1, 1, 9, 41))
     recent = find(menu, "Recent")
     assert labels(recent.children) == ["09:41  second", "09:40  first"] and recent.enabled
     recent.children[1].run()
@@ -167,10 +166,46 @@ def test_no_shortcut():
 
 def test_what_the_service_asks_goes_to_the_screen():
     menu, ran = make_menu(), []
-    menu.inform("Done", "")
-    assert menu.confirm("Remove?", "", "Remove")
+    menu.changed()
     menu.call_on_main(ran.append, 1)
-    assert menu.screen.informed == ["Done"] and ran == [1]
+    assert menu.screen.redraws == 1 and ran == [1]
+
+
+def test_downloads_ask_first_and_say_when_they_are_done():
+    menu = make_menu()
+    find(menu, "Download translator (90 MB)…").run()
+    assert menu.screen.confirmed == [("Download the translator?", "Download")]
+    assert menu.service.calls == [("download", "translator")]
+    assert menu.screen.informed == ["The translator is downloaded"]
+    menu.screen.confirm = lambda title, text, yes: False
+    find(menu, "Download rewriter: better (1.5 GB)…").run()  # cancelled
+    assert menu.service.calls == [("download", "translator")]
+
+
+def test_what_a_download_box_says():
+    assert "US$1M" in ui.MODELS[downloads.TRANSLATOR].about
+    assert "Software Mansion" in ui.MODELS[downloads.TRANSLATOR].about
+    assert "1.5 GB" in ui.MODELS[downloads.LARGE].about
+    assert ui.remove_text(downloads.SMALL).endswith("With one rewriter, styles use that one.")
+    assert ui.remove_text(downloads.TRANSLATOR).endswith("download it again from this menu.")
+    assert ui.fetched(downloads.LARGE, True)[0] == "The rewriter: better is downloaded"
+    assert ui.fetched(downloads.LARGE, False)[0] == "Could not download the rewriter: better"
+
+
+def test_removing_a_download_asks_first():
+    menu = make_menu()
+    _install_voice()
+    menu.service.status[downloads.VOICE] = "installed"
+    voice_filter(menu)[-1].run()
+    assert menu.screen.confirmed == [("Remove the voice filter?", "Remove")]
+    assert menu.service.calls == [("remove", "voice")]
+
+
+def test_nothing_happens_while_downloading():
+    menu = make_menu()
+    menu.service.status[downloads.TRANSLATOR] = 10
+    menu.download(downloads.TRANSLATOR)
+    assert menu.screen.confirmed == [] and menu.service.calls == []
 
 
 def voice_filter(menu):
@@ -209,7 +244,7 @@ def test_learning_the_voice_turns_the_filter_on(monkeypatch):
     assert menu.screen.informed == [ui.LEARNED[0]]
 
     forget.run()
-    assert "forget" in menu.service.calls and menu.saved == {"only_my_voice": False}
+    assert voice.load() is None and menu.saved == {"only_my_voice": False}
 
 
 def test_too_little_reading_changes_nothing(monkeypatch):

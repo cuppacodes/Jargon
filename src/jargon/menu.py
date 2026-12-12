@@ -9,9 +9,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from jargon import downloads, speaker, ui, voice
+from jargon.config import Config
 from jargon.daemon import State
+from jargon.downloads import Download
 from jargon.hotkey import describe, friendly, parse
-from jargon.output import Delivered
 from jargon.settings import (
     AUTO_TYPE,
     FASTER_REWRITER,
@@ -28,8 +29,6 @@ if TYPE_CHECKING:
     from jargon.service import Service
 
 log = logging.getLogger(__name__)
-
-DEFAULT_HOTKEY = "<ctrl>+<alt>+j"
 
 
 @dataclass(frozen=True)
@@ -95,35 +94,12 @@ class Menu:
         self._service, self._settings = service, settings
         self._change_hotkey = change_hotkey
         self._hotkey = hotkey()
-        self._state, self._style, self._result = State.IDLE, "", ""
-        self._recent: list = []
         self.screen = screen(self)
 
-    # What the service shows and asks (any thread).
+    # What the service asks (any thread).
 
-    def show(self, state: State, style: str) -> None:
-        self._state, self._style = state, style
-        if state is not State.IDLE:
-            self._result = ""
+    def changed(self) -> None:
         self.screen.redraw()
-
-    def show_result(self, how: Delivered | str) -> None:
-        self._result = ui.result(how)
-        self.screen.redraw()
-
-    def show_history(self, entries: list) -> None:
-        """entries: (time, text) pairs, newest first."""
-        self._recent = list(entries)
-        self.screen.redraw()
-
-    def refresh(self) -> None:
-        self.screen.redraw()
-
-    def inform(self, title: str, text: str) -> None:
-        self.screen.inform(title, text)
-
-    def confirm(self, title: str, text: str, yes: str) -> bool:
-        return self.screen.confirm(title, text, yes)
 
     def call_on_main(self, job: Callable[..., None], *args: object) -> None:
         self.screen.post(job, *args)
@@ -135,18 +111,19 @@ class Menu:
 
     def view(self) -> View:
         service, settings = self._service, self._settings
+        state, style = service.daemon.state, service.daemon.job.style
         shortcut = describe(self._hotkey) if self._hotkey else ""
-        status = ui.status(self._state, self._result, shortcut, self._style)
+        status = ui.status(state, ui.result(service.result), shortcut, style)
         recent = tuple(
             Item(ui.recent_label(when, text), lambda text=text: service.copy(text))
-            for when, text in self._recent
+            for when, text in service.history.entries()
         )
         items = (
             Item(status, enabled=False),
             Item(
-                ui.toggle_label(self._state, shortcut),
+                ui.toggle_label(state, shortcut),
                 lambda: service.toggle(),
-                enabled=self._state in (State.IDLE, State.RECORDING),
+                enabled=state in (State.IDLE, State.RECORDING),
                 default=True,
             ),
             LINE,
@@ -169,7 +146,7 @@ class Menu:
             Item(ui.EDIT_STYLES, service.edit_styles),
             Item(ui.EDIT_VOCABULARY, service.edit_vocabulary),
             Item(ui.OPEN_NOTES, service.open_notes),
-            *(self._download(model.key) for model in downloads.OPTIONAL),
+            *map(self._download, (downloads.SMALL, downloads.LARGE, downloads.TRANSLATOR)),
             Item(
                 LABELS[FASTER_REWRITER],
                 lambda: self.flip(FASTER_REWRITER),
@@ -185,19 +162,19 @@ class Menu:
             LINE,
             Item(ui.QUIT, lambda: self.screen.quit(), key="q"),
         )
-        return View(self._state, status, shortcut, settings.config.types, items)
+        return View(state, status, shortcut, settings.config.types, items)
 
     def _insights(self) -> tuple[Item, ...]:
         on = self._settings.is_on(INSIGHTS)
         return (
             Item(LABELS[INSIGHTS], lambda: self.flip(INSIGHTS), checked=on),
-            Item(ui.SHOW_INSIGHTS, self._service.show_insights, enabled=on),
+            Item(ui.SHOW_INSIGHTS, self._service.insights.show, enabled=on),
             Item(ui.RESET_INSIGHTS, self.reset_insights),
         )
 
     def reset_insights(self) -> None:
         if self.screen.confirm(ui.RESET_INSIGHTS.rstrip("…"), ui.RESET_INSIGHTS_TEXT, "Delete"):
-            self._service.reset_insights()
+            self._service.insights.reset()
 
     def _voice_filter(self) -> tuple[Item, ...]:
         installed, voiceprint = downloads.VOICE.installed(), voice.load()
@@ -212,7 +189,7 @@ class Menu:
             *([Item(ui.learned(voiceprint.learned_seconds()), enabled=False)] if known else []),
             Item(ui.LEARN_AGAIN if known else ui.LEARN_VOICE, self.learn_voice, enabled=installed),
             Item(ui.FORGET_VOICE, self.forget_voice, enabled=known),
-            self._download(downloads.VOICE.key),
+            self._download(downloads.VOICE),
         )
 
     def _read_aloud(self) -> tuple[Item, ...]:
@@ -244,12 +221,12 @@ class Menu:
                 for speed in ui.SPEEDS
             ),
             LINE,
-            self._download(downloads.READER.key),
+            self._download(downloads.READER),
         )
 
-    def _download(self, key: str) -> Item:
-        label, enabled = self._service.model_item(key)
-        return Item(label, lambda: self._service.download(key), enabled=enabled)
+    def _download(self, model: Download) -> Item:
+        label, enabled = ui.model_item(model, self._service.download_status(model))
+        return Item(label, lambda: self.download(model), enabled=enabled)
 
     # What its items do (on the screen's own thread, or one it starts for them).
 
@@ -268,9 +245,23 @@ class Menu:
         self._settings.choose(READ_SPEED, speed)
         self.screen.redraw()
 
+    def download(self, model: Download) -> None:
+        """Ask, then download it in the background, showing the progress in its item; or, once
+        it is there, ask and remove it."""
+        service = self._service
+        if isinstance(service.download_status(model), int):  # under way
+            return
+        if model.installed():
+            if self.screen.confirm(f"Remove the {model.name}?", ui.remove_text(model), ui.REMOVE):
+                service.remove(model)
+        elif self.screen.confirm(
+            f"Download the {model.name}?", ui.MODELS[model].about, ui.DOWNLOAD
+        ):
+            service.fetch(model, lambda ok: self.screen.inform(*ui.fetched(model, ok)))
+
     def learn_voice(self) -> None:
         """Record while the passage is shown, until Done; then make the voiceprint from it."""
-        if self._state is not State.IDLE:
+        if self._service.daemon.state is not State.IDLE:
             return
         stop = self._service.record_voice()
         try:
@@ -291,13 +282,13 @@ class Menu:
 
     def forget_voice(self) -> None:
         if self.screen.confirm(ui.FORGET_TITLE, ui.FORGET_TEXT, ui.FORGET_VOICE):
-            self._service.forget_voice()
+            voice.forget()
             if self._settings.is_on(ONLY_MY_VOICE):
                 self._settings.flip(ONLY_MY_VOICE)
             self.screen.redraw()
 
     def change_shortcut(self) -> None:
-        current = friendly(self._hotkey or DEFAULT_HOTKEY)
+        current = friendly(self._hotkey or Config().hotkey)
         answer = self.screen.ask(ui.ASK_TITLE, ui.ASK_TEXT, current)
         if answer is None:
             return

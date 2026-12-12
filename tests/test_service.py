@@ -2,7 +2,7 @@
 
 import pytest
 
-from jargon import audio, cli, feedback, ipc, output, transcriber
+from jargon import audio, cli, commands, feedback, ipc, output, transcriber
 from jargon.config import Config
 from jargon.hotkey import friendly
 from jargon.output import Delivered
@@ -18,26 +18,13 @@ class Sound:
 
 
 class Menu(NoMenu):
-    """Keeps what the service asked it to show; answers boxes with answer(title, text, yes)."""
+    """Counts how often the service said that something the menu shows changed."""
 
     def __init__(self):
-        self.results, self.history, self.informed, self.refreshes = [], [], [], 0
-        self.answer = lambda title, text, yes: False
+        self.changes = 0
 
-    def show_result(self, how):
-        self.results.append(how)
-
-    def show_history(self, entries):
-        self.history.append(entries)
-
-    def refresh(self):
-        self.refreshes += 1
-
-    def inform(self, title, text):
-        self.informed.append(title)
-
-    def confirm(self, title, text, yes):
-        return self.answer(title, text, yes)
+    def changed(self):
+        self.changes += 1
 
 
 @pytest.fixture
@@ -51,16 +38,16 @@ def service(monkeypatch):
     )
     monkeypatch.setattr(output, "copy_to_clipboard", copied.append)
     monkeypatch.setattr(ipc, "Server", lambda port, handle: None)
-    s = Service(Config(history=True))
+    s = Service(Config(history=True), commands.Unbound())
     s.delivered, s.copied, s.menu = delivered, copied, Menu()
     return s
 
 
 def test_again_delivers_the_latest_dictation(service):
-    shown = service.menu.history
     service._remember("first", 2, 1.0)
     service._remember("second", 2, 1.0)
-    assert [text for _, text in shown[-1]] == ["second", "first"]
+    assert [text for _, text in service.history.entries()] == ["second", "first"]
+    assert service.menu.changes == 2
     assert service._handle("again") == "idle"
     assert service.delivered == ["second"]
 
@@ -71,18 +58,16 @@ def test_again_with_nothing_kept_plays_the_error_sound(service):
 
 
 def test_turning_history_off_forgets_and_updates_the_menu(service):
-    shown = service.menu.history
     service._remember("secret", 2, 1.0)
     service.apply(Config(history=False))
-    assert shown[-1] == [] and service.history.latest() is None
+    assert service.history.entries() == [] and service.menu.changes == 2
     service._remember("not kept", 2, 1.0)
     assert service.history.latest() is None
 
 
 def test_choosing_from_recent_copies(service):
-    results = service.menu.results
     service.copy("hello")
-    assert service.copied == ["hello"] and results == ["copied"]
+    assert service.copied == ["hello"] and service.result == "copied"
 
 
 def test_edit_vocabulary_creates_the_file_with_examples(service, monkeypatch, tmp_path):
@@ -111,13 +96,13 @@ def test_vocabulary_is_read_for_each_recording(monkeypatch, tmp_path):
 def test_note_dictation_saves_opens_and_reports(service, monkeypatch, tmp_path):
     from jargon import editing
 
-    shown, results = [], service.menu.results
+    shown = []
     monkeypatch.setattr(editing, "show", shown.append)
-    service.notes_folder = str(tmp_path / "notes")
+    service.config = Config(notes_folder=str(tmp_path / "notes"))
     assert service._save_note("Remember the milk.") == "note"
     [path] = (tmp_path / "notes").iterdir()
     assert path.suffix == ".md" and path.read_text() == "Remember the milk.\n"
-    assert shown == [path] and results == ["note"]
+    assert shown == [path] and service.result == "note"
 
 
 def test_note_command_starts_a_note(service, monkeypatch):
@@ -134,7 +119,7 @@ def test_open_notes_folder_makes_it(service, monkeypatch, tmp_path):
 
     shown = []
     monkeypatch.setattr(editing, "show", shown.append)
-    service.notes_folder = str(tmp_path / "notes")
+    service.config = Config(notes_folder=str(tmp_path / "notes"))
     service.open_notes()
     assert shown == [tmp_path / "notes"] and (tmp_path / "notes").is_dir()
 
@@ -157,8 +142,10 @@ def listen_here(service, monkeypatch):
 
 
 def test_hotkeys_include_history_and_notes(service, monkeypatch):
+    from jargon.daemon import NOTE
+
     heard, ran = listen_here(service, monkeypatch), []
-    monkeypatch.setattr(service, "note", lambda: ran.append("note"))
+    monkeypatch.setattr(service.daemon, "toggle", ran.append)
     service.bind_hotkeys()
     assert list(heard[0]) == [
         "<ctrl>+<alt>+j",
@@ -167,7 +154,7 @@ def test_hotkeys_include_history_and_notes(service, monkeypatch):
         "<ctrl>+<alt>+r",
     ]
     heard[0]["<ctrl>+<alt>+n"]()
-    assert ran == ["note"]
+    assert ran == [NOTE]
 
 
 def test_the_dictate_hotkey_wins_a_clash(service, monkeypatch):
@@ -178,12 +165,13 @@ def test_the_dictate_hotkey_wins_a_clash(service, monkeypatch):
 
 
 def test_every_command_runs(service, monkeypatch):
-    from jargon import commands
+    from jargon.daemon import NOTE
 
     ran = []
-    monkeypatch.setattr(service.daemon, "toggle", lambda job=None: ran.append("toggle"))
+    monkeypatch.setattr(
+        service.daemon, "toggle", lambda job: ran.append("note" if job == NOTE else "toggle")
+    )
     monkeypatch.setattr(service, "again", lambda: ran.append("again"))
-    monkeypatch.setattr(service, "note", lambda: ran.append("note"))
     monkeypatch.setattr(service, "read", lambda: ran.append("read"))
     for command in commands.COMMANDS:
         assert service._handle(command.name) == "idle"
@@ -255,7 +243,7 @@ def test_style_hotkeys_follow_the_file(service, monkeypatch, tmp_path):
     from jargon import pipeline
     from jargon.daemon import Job
 
-    heard, jobs, shown = listen_here(service, monkeypatch), [], service.menu.results
+    heard, jobs = listen_here(service, monkeypatch), []
     path = tmp_path / "styles.toml"
     monkeypatch.setattr(pipeline, "styles_file", lambda: path)
     monkeypatch.setattr(service.daemon, "toggle", jobs.append)
@@ -273,7 +261,7 @@ def test_style_hotkeys_follow_the_file(service, monkeypatch, tmp_path):
     path.write_text("[email]\nhotkey = 'ctrl+alt+j'\n")  # clashes with dictation
     os.utime(path, (1, 1))
     service.check_styles()
-    assert "<ctrl>+<alt>+e" not in heard[-1] and "already used" in shown[-1]
+    assert "<ctrl>+<alt>+e" not in heard[-1] and "already used" in service.result
 
 
 def test_toggle_style_names_are_checked(monkeypatch):
@@ -336,10 +324,11 @@ def test_a_missing_model_is_mentioned_once_after_the_dictation(service, monkeypa
 
     _style(monkeypatch, tmp_path, "[formal]\ninstruction = 'Be formal.'\n")
     monkeypatch.setattr(rewriter, "installed", lambda faster=False: None)
-    shown = service.menu.results
+    shown = []
     for _ in range(2):
         service.plan_for(Job(style="formal"))
         service.normal.deliver("hello")
+        shown.append(service.result)
     assert shown == [ui.NEEDS["rewriter"], "copied"]
 
 
@@ -352,8 +341,9 @@ def test_a_missing_model_is_mentioned_even_if_nothing_was_heard(service, monkeyp
     monkeypatch.setattr(output, "copy_to_clipboard", lambda text: None)
     service.plan_for(Job(style="formal"))  # and nothing is delivered
     service.copy("an earlier dictation")  # from Recent
+    assert service.result == ui.NEEDS["rewriter"]
     service.copy("an earlier dictation")
-    assert service.menu.results == [ui.NEEDS["rewriter"], Delivered.COPIED]
+    assert service.result == Delivered.COPIED
 
 
 def fake_hub(monkeypatch, wait=None):
@@ -388,16 +378,13 @@ def finish_threads():
             thread.join(timeout=3)
 
 
-def test_downloads_ask_first(service, monkeypatch):
-    fetched, asked, shown = fake_hub(monkeypatch), [], service.menu.informed
-    service.menu.answer = lambda title, text, yes: asked.append(text) or len(asked) > 1
-    service.download("translator")  # the first box is cancelled
-    service.download("translator")
-    service.download("large")
+def test_a_finished_download_says_so(service, monkeypatch):
+    from jargon import downloads
+
+    fetched, done = fake_hub(monkeypatch), []
+    service.fetch(downloads.TRANSLATOR, done.append)
     finish_threads()
-    assert "US$1M" in asked[0] and "Software Mansion" in asked[0] and "1.5 GB" in asked[2]
-    assert sorted(fetched) == ["large", "translator"]
-    assert "The translator is downloaded" in shown and "The rewriter: better is downloaded" in shown
+    assert fetched == ["translator"] and done == [True]
 
 
 def test_download_command_fetches_every_model(monkeypatch, capsys):
@@ -435,20 +422,18 @@ def test_download_items_show_progress_then_offer_removal(service, monkeypatch):
 
     from jargon import downloads
 
-    model, release, asked = downloads.TRANSLATOR, threading.Event(), []
-    fake_hub(monkeypatch, wait=release)
-    service.menu.answer = lambda title, text, yes: asked.append((title, yes)) or True
-    assert service.model_item("translator") == ("Download translator (90 MB)…", True)
-    service.download("translator")
-    assert service.model_item("translator") == ("Downloading translator… 0%", False)
-    service.download("translator")  # chosen again while downloading: nothing happens
+    model, release, done = downloads.TRANSLATOR, threading.Event(), []
+    fetched = fake_hub(monkeypatch, wait=release)
+    assert service.download_status(model) == "absent"
+    service.fetch(model, done.append)
+    assert service.download_status(model) == 0
+    service.fetch(model, done.append)  # chosen again while downloading: nothing happens
     release.set()
     finish_threads()
-    assert service.model_item("translator") == ("Remove translator (90 MB)…", True)
-    service.download("translator")
-    assert asked == [("Download the translator?", "Download"), ("Remove the translator?", "Remove")]
-    assert not model.folder().exists()
-    assert service.model_item("translator")[0] == "Download translator (90 MB)…"
+    assert service.download_status(model) == "installed" and fetched == ["translator"]
+    assert done == [True]
+    service.remove(model)
+    assert not model.folder().exists() and service.download_status(model) == "absent"
 
 
 def test_progress_counts_what_is_on_disk():
@@ -533,7 +518,7 @@ def test_every_voice_is_heard_until_the_filter_is_set_up(service):
 
     audio = np.ones(10, dtype=np.float32)
     assert service.plan_for(Job()).hear(audio) is audio
-    service.only_my_voice = True  # on, but nothing downloaded or learned
+    service.config = Config(only_my_voice=True)  # on, but nothing downloaded or learned
     assert service.plan_for(Job()).hear(audio) is audio
 
 
@@ -546,7 +531,7 @@ def test_with_the_filter_on_others_are_silenced_and_it_keeps_learning(service, m
     downloads.VOICE.folder().mkdir(parents=True)
     (downloads.VOICE.folder() / downloads.VOICE.files[0]).write_bytes(b"")
     voice.save(voice.Voiceprint(np.eye(512)[0], np.zeros(512)))
-    service.only_my_voice = True
+    service.config = Config(only_my_voice=True)
 
     def only_mine(audio, voiceprint):
         voiceprint.count += 1
@@ -630,7 +615,7 @@ def test_reading_needs_its_download(service):
 
     service.reader = FakeReader()
     service.read()
-    assert service.menu.results == [ui.NEEDS["reader"]] and service.feedback.errors == 1
+    assert service.result == ui.NEEDS["reader"] and service.feedback.errors == 1
     assert service.reader.calls == []
 
 
@@ -645,7 +630,7 @@ def test_reading_reads_the_selection_in_the_chosen_voice(service, monkeypatch):
     assert service.reader.calls == [("toggle", "Hello there.", "p269", 1.25)]
     monkeypatch.setattr(selection, "text", lambda: "")
     service.read()
-    assert service.menu.results == [ui.NOTHING_TO_READ] and service.feedback.errors == 1
+    assert service.result == ui.NOTHING_TO_READ and service.feedback.errors == 1
 
 
 def test_dictating_pauses_reading_until_it_is_over(service, monkeypatch):
@@ -675,3 +660,14 @@ def test_insights_count_only_once_turned_on(service):
     service._remember("again", 1, 0.5)
     (totals,) = service.insights.days().values()
     assert (totals.words, totals.dictations, totals.seconds) == (4, 2, 2.0)
+
+
+def test_a_new_dictation_clears_the_last_result(service):
+    from jargon.daemon import NORMAL, State
+
+    service.reader = FakeReader()
+    service.copy("hello")
+    service._state_changed(State.IDLE, NORMAL)
+    assert service.result == Delivered.COPIED  # shown until the next dictation starts
+    service._state_changed(State.RECORDING, NORMAL)
+    assert service.result == ""

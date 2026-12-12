@@ -135,6 +135,7 @@ def save(voiceprint: Voiceprint) -> None:
 
 def forget() -> None:
     path().unlink(missing_ok=True)
+    log.info("Forgot the voiceprint")
 
 
 # Hearing

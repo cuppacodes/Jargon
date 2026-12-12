@@ -12,7 +12,7 @@ import re
 from collections.abc import Callable
 from functools import cache
 
-from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
+from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS, Config
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +79,15 @@ def _listen_pynput(combos: list[str], press: Event, release: Event) -> Callable[
     listener = Listener(on_press=pressed, on_release=released)
     listener.start()
     return listener.stop
+
+
+def from_config(config: Config, setting: str) -> str:
+    """A hotkey setting in Jargon's form; the default if it can't be used."""
+    try:
+        return parse(getattr(config, setting))
+    except ValueError as e:
+        log.error("%s in config.toml: %s Using the default.", setting, e)
+        return parse(getattr(Config(), setting))
 
 
 def split(hotkey: str) -> tuple[str, str]:

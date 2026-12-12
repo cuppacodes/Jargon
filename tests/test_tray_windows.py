@@ -73,7 +73,8 @@ def test_every_item_is_drawn(menu):
 
 
 def test_redraw_shows_the_state(menu):
-    menu.show(State.TRANSCRIBING, "")
+    menu.service.daemon.state = State.TRANSCRIBING
+    menu.changed()
     icon = menu.screen._icon
     assert icon.title == "Jargon — Transcribing…" and icon.updates == 1
     assert items(menu)[1].enabled is False
@@ -88,7 +89,7 @@ def test_choosing_runs_the_item_in_its_own_thread(menu):
 def test_recent_is_a_submenu(menu):
     from datetime import datetime
 
-    menu.show_history([(datetime(2026, 1, 1, 9, 41), "hello there")])
+    menu.service.history.add("hello there", datetime(2026, 1, 1, 9, 41))
     recent = next(i for i in items(menu) if i.text == "Recent")
     [entry] = recent.action.items
     assert entry.text == "09:41  hello there"

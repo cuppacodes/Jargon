@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw
 
+from jargon import downloads
 from jargon.config import IS_LINUX, IS_MACOS
 from jargon.daemon import State
+from jargon.downloads import Download
 from jargon.hotkey import example
 from jargon.output import Delivered
-
-if TYPE_CHECKING:
-    from jargon.downloads import Download
 
 # The menu-bar/tray microphone. macOS draws the idle one in black and tints it to suit the
 # menu bar; Windows and Linux use light grey, for their dark panels.
@@ -81,30 +80,52 @@ READER_TEXT = (
         else ""
     )
 )
-ABOUT = {  # said before downloading each optional model (downloads.OPTIONAL)
-    "small": REWRITER_TEXT.format(size="0.8B", download="0.55 GB"),
-    "large": REWRITER_TEXT.format(size="2B", download="1.5 GB"),
-    "translator": TRANSLATOR_TEXT,
-    "voice": VOICE_TEXT,
-    "reader": READER_TEXT,
+
+
+@dataclass(frozen=True)
+class ModelWords:
+    """What the menu says about an optional download."""
+
+    about: str  # before downloading it
+    downloaded: str  # once it is
+    removing: str = ""  # after what removing it frees
+
+
+FOR_STYLES = "Styles that need it use it from your next dictation."
+ONE_REWRITER = "With one rewriter, styles use that one."
+MODELS = {
+    downloads.SMALL: ModelWords(
+        REWRITER_TEXT.format(size="0.8B", download="0.55 GB"), FOR_STYLES, ONE_REWRITER
+    ),
+    downloads.LARGE: ModelWords(
+        REWRITER_TEXT.format(size="2B", download="1.5 GB"), FOR_STYLES, ONE_REWRITER
+    ),
+    downloads.TRANSLATOR: ModelWords(TRANSLATOR_TEXT, FOR_STYLES),
+    downloads.VOICE: ModelWords(
+        VOICE_TEXT,
+        "Now choose Learn my voice… in the Voice filter menu, and read a passage aloud.",
+        "Jargon hears every voice until it's downloaded again; it keeps your voiceprint.",
+    ),
+    downloads.READER: ModelWords(
+        READER_TEXT,
+        "Select some text, then press the read-aloud shortcut or use the Read aloud menu.",
+    ),
 }
 
 
 def remove_text(model: Download) -> str:
-    text = f"This frees {model.size}. You can download it again from this menu."
-    if model.needed_by == "rewriter":
-        text += " With one rewriter, styles use that one."
-    if model.needed_by == "voice":
-        text += " Jargon hears every voice until it's downloaded again; it keeps your voiceprint."
-    return text
+    frees = f"This frees {model.size}. You can download it again from this menu."
+    return f"{frees} {MODELS[model].removing}".strip()
 
 
-def downloaded_text(model: Download) -> str:
-    if model.needed_by == "voice":
-        return "Now choose Learn my voice… in the Voice filter menu, and read a passage aloud."
-    if model.needed_by == "reader":
-        return "Select some text, then press the read-aloud shortcut or use the Read aloud menu."
-    return "Styles that need it use it from your next dictation."
+def fetched(model: Download, ok: bool) -> tuple[str, str]:
+    """The box shown when a download ends: its title and text."""
+    if ok:
+        return f"The {model.name} is downloaded", MODELS[model].downloaded
+    return (
+        f"Could not download the {model.name}",
+        "Check the internet connection and try again from the menu.",
+    )
 
 
 READ_ALOUD = "Read aloud"
@@ -166,14 +187,14 @@ FORGET_TITLE = "Forget your voice?"
 FORGET_TEXT = "Jargon deletes your voiceprint and hears every voice again."
 
 
-def model_item(name: str, size: str, status: str | int) -> tuple[str, bool]:
+def model_item(model: Download, status: str | int) -> tuple[str, bool]:
     """A download item's label and whether it can be chosen. status: "absent", "installed" or
     a download's progress in percent."""
     if status == "installed":
-        return f"Remove {name} ({size})…", True
+        return f"Remove {model.name} ({model.size})…", True
     if isinstance(status, int):
-        return f"Downloading {name}… {status}%", False
-    return f"Download {name} ({size})…", True
+        return f"Downloading {model.name}… {status}%", False
+    return f"Download {model.name} ({model.size})…", True
 
 
 NEEDS = {

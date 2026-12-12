@@ -9,8 +9,7 @@ import sys
 
 from jargon import config as cfg
 from jargon import ipc
-from jargon.commands import COMMANDS, style
-from jargon.service import Service
+from jargon.commands import COMMANDS, binder, style
 
 log = logging.getLogger("jargon")
 
@@ -65,7 +64,9 @@ def main(argv: list[str] | None = None) -> None:
 def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
     """Background service for the command-line install."""
     _setup_logging()
-    service = Service(config)
+    from jargon.service import Service
+
+    service = Service(config, binder(config.port, app=False))
     service.check_styles()  # and binds the hotkeys
     try:
         if cfg.IS_MACOS:  # the hotkey needs the main thread's event loop
@@ -92,6 +93,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     _setup_logging()
     from jargon import autosetup
     from jargon.menu import Menu
+    from jargon.service import Service
     from jargon.settings import Settings
 
     autosetup.run(config.start_at_login)
@@ -99,14 +101,13 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
     import threading
 
     try:
-        service = Service(config, app=True)
+        service = Service(config, binder(config.port, app=True))
     except SystemExit:  # another copy is running
         if cfg.IS_LINUX:
-            from jargon.hotkey import describe
+            from jargon.hotkey import describe, from_config
             from jargon.notify_linux import announce
-            from jargon.service import hotkey_setting
 
-            announce(describe(hotkey_setting(config, "hotkey")), already_running=True)
+            announce(describe(from_config(config, "hotkey")), already_running=True)
         raise
 
     settings = Settings(config, service.apply, autosetup.set_start_at_login)
@@ -180,9 +181,9 @@ def fetch(_config: cfg.Config, args: argparse.Namespace) -> None:
 
     flags = {"translator": args.translator, "voice": args.voice, "reader": args.reader}
     key = args.rewriter or next((key for key, on in flags.items() if on), "speech")
-    if key in ui.ABOUT:
-        print(ui.ABOUT[key])
     model = downloads.ALL[key]
+    if model in ui.MODELS:
+        print(ui.MODELS[model].about)
     print(f"Downloading to {model.folder()} ...")
     try:
         model.fetch()

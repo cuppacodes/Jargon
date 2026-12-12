@@ -13,6 +13,12 @@ from jargon import tray_linux as tl
 from jargon.daemon import State
 
 
+def show(menu, state):
+    """The dictation reaching `state`, as the service tells the menu."""
+    menu.service.daemon.state = state
+    menu.changed()
+
+
 class Desk:
     """Plays the desktop: sends the tray the requests a top bar would."""
 
@@ -63,7 +69,7 @@ def test_icon_changes_colour_with_state(desk):
         return desk.call("GetAll", "s", body, tl.PROPERTIES, tl.ITEM_PATH)[0]["IconPixmap"].value
 
     idle = icon()
-    desk.menu.show(State.RECORDING, "")
+    show(desk.menu, State.RECORDING)
     assert icon() != idle and "NewIcon" in desk.sent
     width, height, data = idle[0]
     assert len(data) == width * height * 4
@@ -82,8 +88,8 @@ def test_every_item_is_an_entry(desk):
 def test_entries_show_state_and_checkmarks(desk):
     toggle = desk.entry(desk.menu.view().items[1].label)
     assert desk.prop(toggle, "enabled") is True
-    desk.menu.show(State.RECORDING, "")  # the first redraw sends the whole layout
-    desk.menu.show(State.TRANSCRIBING, "")  # the same entries: only what changed in them
+    show(desk.menu, State.RECORDING)  # the first redraw sends the whole layout
+    show(desk.menu, State.TRANSCRIBING)  # the same entries: only what changed in them
     assert desk.prop(toggle, "enabled") is False
     assert desk.sent[-2:] == ["NewIcon", "ItemsPropertiesUpdated"]
     auto_type = desk.entry("Type for me")
@@ -95,7 +101,7 @@ def test_entries_show_state_and_checkmarks(desk):
 
 def test_clicking_runs_the_item_but_not_a_disabled_one(desk, monkeypatch):
     desk.click(desk.entry("Edit vocabulary…"))
-    desk.menu.show(State.TRANSCRIBING, "")
+    show(desk.menu, State.TRANSCRIBING)
     desk.click(2)  # the toggle, now greyed out
     assert desk.menu.service.calls == ["vocabulary"]
 
@@ -103,9 +109,9 @@ def test_clicking_runs_the_item_but_not_a_disabled_one(desk, monkeypatch):
 def test_recent_is_a_submenu(desk):
     recent = desk.entry("Recent")
     assert desk.prop(recent, "children-display") == "submenu"
-    desk.menu.show_history(
-        [(datetime(2026, 1, 1, 9, 41), "second"), (datetime(2026, 1, 1, 9, 40), "first")]
-    )
+    desk.menu.service.history.add("first", datetime(2026, 1, 1, 9, 40))
+    desk.menu.service.history.add("second", datetime(2026, 1, 1, 9, 41))
+    desk.menu.changed()
     assert desk.sent[-1] == "LayoutUpdated"  # the desktop reads the menu again
     [kids] = [kids for i, _, kids in desk.layout() if i == recent]
     assert [k.value[1]["label"].value for k in kids] == ["09:41  second", "09:40  first"]
