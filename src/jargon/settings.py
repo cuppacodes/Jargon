@@ -58,7 +58,7 @@ TOGGLES = {
     ONLY_MY_VOICE: _plain(
         "only_my_voice",
         "Hear only my voice",
-        available=lambda config: downloads.VOICE.installed() and voice.load() is not None,
+        available=lambda config: downloads.VOICE.installed() and voice.path().exists(),
     ),
     INSIGHTS: _plain("insights", "Keep insights"),
     FASTER_REWRITER: _plain(
