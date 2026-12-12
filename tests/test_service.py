@@ -146,7 +146,7 @@ def listen_here(service, monkeypatch):
 
     heard = []
 
-    def listen(combos, press, release, types):
+    def listen(combos, press, release):
         heard.append({c: lambda c=c: (press(c), release(c)) for c in combos})  # a key press
         return lambda: None
 
@@ -159,7 +159,7 @@ def listen_here(service, monkeypatch):
 def test_hotkeys_include_history_and_notes(service, monkeypatch):
     heard, ran = listen_here(service, monkeypatch), []
     monkeypatch.setattr(service, "note", lambda: ran.append("note"))
-    service.bind_hotkeys(False)
+    service.bind_hotkeys()
     assert list(heard[0]) == [
         "<ctrl>+<alt>+j",
         "<ctrl>+<alt>+h",
@@ -173,7 +173,7 @@ def test_hotkeys_include_history_and_notes(service, monkeypatch):
 def test_the_dictate_hotkey_wins_a_clash(service, monkeypatch):
     heard = listen_here(service, monkeypatch)
     service.hotkeys["note"] = service.hotkeys["toggle"]
-    service.bind_hotkeys(False)
+    service.bind_hotkeys()
     assert list(heard[0]) == ["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+r"]
 
 
@@ -200,7 +200,7 @@ def test_gnome_shortcuts_press_the_keys(service, monkeypatch):
     monkeypatch.setattr(Gestures, "_start", lambda self, command: ran.append(command))
     service._binder = commands.GnomeKeys(5000)
     service.style_hotkeys = {"double <ctrl>+<alt>+j": "email"}
-    service.bind_hotkeys(False)
+    service.bind_hotkeys()
     assert set_up == [["<ctrl>+<alt>+j", "<ctrl>+<alt>+h", "<ctrl>+<alt>+n", "<ctrl>+<alt>+r"]]
     assert service._handle("key ctrl+alt+n") == "idle" and ran == ["note"]
     service._handle("key ctrl+alt+j")
@@ -260,11 +260,11 @@ def test_style_hotkeys_follow_the_file(service, monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline, "styles_file", lambda: path)
     monkeypatch.setattr(service.daemon, "toggle", jobs.append)
 
-    service.check_styles(False)  # the first look binds the hotkeys, even with no file
-    service.check_styles(False)  # still no file: nothing to bind again
+    service.check_styles()  # the first look binds the hotkeys, even with no file
+    service.check_styles()  # still no file: nothing to bind again
     assert len(heard) == 1 and list(heard[0]) == list(service.hotkeys.values())
     path.write_text("[email]\nhotkey = 'ctrl+alt+e'\n")
-    service.check_styles(False)
+    service.check_styles()
     heard[-1]["<ctrl>+<alt>+e"]()
     assert jobs == [Job(style="email")]
 
@@ -272,7 +272,7 @@ def test_style_hotkeys_follow_the_file(service, monkeypatch, tmp_path):
 
     path.write_text("[email]\nhotkey = 'ctrl+alt+j'\n")  # clashes with dictation
     os.utime(path, (1, 1))
-    service.check_styles(False)
+    service.check_styles()
     assert "<ctrl>+<alt>+e" not in heard[-1] and "already used" in shown[-1]
 
 

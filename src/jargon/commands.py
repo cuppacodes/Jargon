@@ -59,7 +59,7 @@ class Binder(Protocol):
 
     releases: bool
 
-    def bind(self, combos: list[str], press: Event, release: Event, types: bool) -> None: ...
+    def bind(self, combos: list[str], press: Event, release: Event) -> None: ...
     def stop(self) -> None: ...
 
 
@@ -71,11 +71,11 @@ class Listener:
     def __init__(self) -> None:
         self._stop: Callable[[], None] = lambda: None
 
-    def bind(self, combos: list[str], press: Event, release: Event, types: bool) -> None:
+    def bind(self, combos: list[str], press: Event, release: Event) -> None:
         from jargon.hotkey import listen
 
         self._stop()
-        self._stop = listen(combos, press, release, types)
+        self._stop = listen(combos, press, release)
         log.info("Hotkeys active: %s", ", ".join(combos))
 
     def stop(self) -> None:
@@ -91,7 +91,7 @@ class GnomeKeys:
     def __init__(self, port: int) -> None:
         self._port = port
 
-    def bind(self, combos: list[str], press: Event, release: Event, types: bool) -> None:
+    def bind(self, combos: list[str], press: Event, release: Event) -> None:
         from jargon import autosetup
 
         autosetup.set_shortcuts(self._port, combos)
@@ -106,7 +106,7 @@ class Unbound:
 
     releases = False
 
-    def bind(self, combos: list[str], press: Event, release: Event, types: bool) -> None:
+    def bind(self, combos: list[str], press: Event, release: Event) -> None:
         pass
 
     def stop(self) -> None:

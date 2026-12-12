@@ -10,6 +10,7 @@ import logging
 import platform
 import re
 from collections.abc import Callable
+from functools import cache
 
 from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
 
@@ -43,16 +44,11 @@ GNOME_NAMES = {"<ctrl>": "<Control>", "<alt>": "<Alt>", "<shift>": "<Shift>", "<
 Event = Callable[[str], None]  # called with the key combination
 
 
-def listen(combos: list[str], press: Event, release: Event, types: bool) -> Callable[[], None]:
-    """Report each press and release of the key combinations. Returns a function to stop.
-
-    types: whether Jargon will also type, which needs a permission on macOS.
-    """
+def listen(combos: list[str], press: Event, release: Event) -> Callable[[], None]:
+    """Report each press and release of the key combinations. Returns a function to stop."""
     if IS_MACOS:
         from jargon import hotkey_macos
 
-        if types:
-            request_typing_permission()
         return hotkey_macos.listen(combos, press, release)
     return _listen_pynput(combos, press, release)
 
@@ -176,8 +172,9 @@ def may_type() -> bool:
     return bool(AXIsProcessTrusted())
 
 
+@cache
 def request_typing_permission() -> None:
-    """Ask macOS to list Jargon under the typing permission.
+    """Ask macOS to list Jargon under the typing permission (once per run).
 
     On some macOS versions this shows a prompt; on others Jargon must be added by hand
     (see the menu-bar app's setup note).

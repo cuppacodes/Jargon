@@ -185,7 +185,7 @@ class Service:
             self.menu.show_result(ui.NOTHING_TO_READ)
             self.feedback.error()
 
-    def check_styles(self, types: bool) -> None:
+    def check_styles(self) -> None:
         """Reload styles.toml if it changed: its hotkeys, or a message if it has a mistake. The
         first time, this binds all the hotkeys."""
         from jargon import pipeline, styles
@@ -204,16 +204,16 @@ class Service:
             self.menu.show_result(loaded.problem)
         if loaded.hotkeys() != self.style_hotkeys:
             self.style_hotkeys = loaded.hotkeys()
-            self.menu.call_on_main(self.bind_hotkeys, types)
+            self.menu.call_on_main(self.bind_hotkeys)
 
-    def watch_styles(self, types: Callable[[], bool], every: float = 2.0) -> None:
+    def watch_styles(self, every: float = 2.0) -> None:
         """Check styles.toml for changes every few seconds, in the background."""
         import threading
 
         def watch() -> None:
             while True:
                 try:
-                    self.check_styles(types())
+                    self.check_styles()
                 except Exception:
                     log.exception("Could not check styles.toml")
                 time.sleep(every)
@@ -458,7 +458,7 @@ class Service:
 
         return deliver
 
-    def bind_hotkeys(self, types: bool) -> None:
+    def bind_hotkeys(self) -> None:
         """Make the hotkeys (the commands' and the styles') run their commands."""
         from jargon import commands
 
@@ -470,7 +470,7 @@ class Service:
         self.gestures.stop()
         self.gestures = Gestures(keys, self.run, *self._gesture_seconds)
         gestures = self.gestures
-        self._binder.bind(gestures.combos(), gestures.press, gestures.release, types)
+        self._binder.bind(gestures.combos(), gestures.press, gestures.release)
 
     def run(self, command: str) -> bool:
         """Run a command (commands.COMMANDS, or `style NAME`); False if there is no such one."""

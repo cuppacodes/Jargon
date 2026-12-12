@@ -24,3 +24,11 @@ def no_downloads(monkeypatch):
 
     monkeypatch.setattr(huggingface_hub, "snapshot_download", refuse)
     monkeypatch.setattr(urllib.request, "urlopen", refuse)  # GitHub releases
+
+
+@pytest.fixture(autouse=True)
+def no_permission_prompts(monkeypatch):
+    """No test asks macOS for the typing permission (it would show a system prompt)."""
+    from jargon import output
+
+    monkeypatch.setattr(output, "request_typing_permission", lambda: None)

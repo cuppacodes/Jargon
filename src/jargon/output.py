@@ -10,7 +10,7 @@ from enum import StrEnum
 from functools import cache
 
 from jargon.config import IS_LINUX, IS_MACOS, IS_WINDOWS
-from jargon.hotkey import may_type
+from jargon.hotkey import may_type, request_typing_permission
 
 
 class Delivered(StrEnum):
@@ -75,6 +75,7 @@ def make_output(mode: str) -> Output:
     if mode == "type":
         if IS_MACOS:
             keyboard()
+            request_typing_permission()
         # Trailing space so consecutive dictations don't run together.
         return lambda text: type_text(text + " ")
 

@@ -66,7 +66,7 @@ def run_daemon(config: cfg.Config, _args: argparse.Namespace) -> None:
     """Background service for the command-line install."""
     _setup_logging()
     service = Service(config)
-    service.check_styles(config.types)  # and binds the hotkeys
+    service.check_styles()  # and binds the hotkeys
     try:
         if cfg.IS_MACOS:  # the hotkey needs the main thread's event loop
             import threading
@@ -113,7 +113,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
 
     def change_hotkey(hotkey: str) -> None:
         service.hotkeys["toggle"] = hotkey
-        service.bind_hotkeys(settings.config.types)
+        service.bind_hotkeys()
         cfg.save({"hotkey": hotkey})
 
     if cfg.IS_MACOS:
@@ -128,7 +128,7 @@ def run_app(config: cfg.Config, _args: argparse.Namespace) -> None:
 
         announce(menu.view().shortcut)
     service.menu = menu
-    service.watch_styles(lambda: settings.config.types)
+    service.watch_styles()
     threading.Thread(target=service.server.serve_forever, daemon=True).start()
     try:
         menu.run()  # the menu-bar/tray event loop must own the main thread
