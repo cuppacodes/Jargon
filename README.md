@@ -362,19 +362,20 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 |---|---|
 | `cli.py` | Commands; starts the daemon or the app |
 | `commands.py` | The commands (toggle, again, note, read, styles) and how hotkeys reach them |
-| `service.py` | The service behind the hotkeys, the menu and `jargon toggle`; what it asks of a menu |
+| `service.py` | The service behind the hotkeys, the menu and `jargon toggle`; the menu reads its state from here |
 | `daemon.py` | State machine: idle → recording → transcribing |
 | `audio.py` | Microphone capture |
 | `trim.py` | Finds speech, lifts quiet stretches, finds pauses for phrase mode |
 | `transcriber.py` | Loading the speech model and transcribing |
-| `output.py` | Clipboard and typing |
+| `output.py` | Where text goes: the clipboard, or typing |
+| `clipboard.py` | Copying to, reading and watching the clipboard, on each system |
 | `feedback.py` | Beeps |
 | `ipc.py` | Localhost protocol between `toggle` and the daemon |
 | `hotkey.py` | Hotkey names and gestures, listening for them (Windows, macOS), the typing permission |
 | `gestures.py` | Tells a press from a double or triple tap or a hold |
 | `hotkey_macos.py` | macOS's own hotkey service |
 | `config.py` | Config file and paths |
-| `settings.py` | The on/off settings every menu shows |
+| `settings.py` | The settings every menu shows, each described once |
 | `history.py` | Recent dictations, in memory only |
 | `insights.py` | Counts per day (no text) and the insights page |
 | `pipeline.py` | What happens to the text before it is delivered |
@@ -388,7 +389,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `speaker.py` | The optional read-aloud model (Pocket TTS on onnxruntime), sentence by sentence |
 | `reader.py` | Reading aloud: playing, pausing for dictation, stopping |
 | `stretch.py` | Faster or slower speech at the same pitch (WSOLA), as it streams |
-| `selection.py` | The selected text (or the clipboard), on each system |
+| `selection.py` | The selected text (or the clipboard), for reading aloud |
 | `downloads.py` | Every model Jargon can download: where from, which files, where to |
 | `idle.py` | Loading a model on first use and unloading it when idle |
 | `autosetup.py` | Packaged app's setup (start at login, GNOME shortcuts) |
@@ -396,7 +397,7 @@ Picking up the work with a new agent? Start with [AGENTS.md](AGENTS.md).
 | `menubar_macos.py` | Draws it in the macOS menu bar (AppKit) |
 | `tray_windows.py` | Draws it in the Windows system tray (pystray) |
 | `tray_linux.py` | Draws it in the Linux top bar (D-Bus) |
-| `ui.py` | The pictures and wording all three menus share |
+| `ui.py` | The pictures and wording all three menus share, including each download's |
 | `notify_linux.py` | Linux pop-ups |
 
 `daemon.py` depends only on small interfaces, so swapping the speech model
